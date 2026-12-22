@@ -403,6 +403,16 @@ function CharacterCreate_Back(...)
   return origBack(...)
 end
 
+-- CoA's buttons may be bound to the functions themselves in XML, which our wrappers above would never see
+for _, name in ipairs({ "CharCreateOkayButton", "CharCreateOkayButtonTopNavi" }) do
+  local b = _G[name]
+  if b then b:SetScript("OnClick", function() CharacterCreate_Forward() end) end
+end
+for _, name in ipairs({ "CharCreateBackButton", "CharCreateBackButtonTopNavi" }) do
+  local b = _G[name]
+  if b then b:SetScript("OnClick", function() CharacterCreate_Back() end) end
+end
+
 CharacterCreate:HookScript("OnShow", function()
   FB.extra, FB.way, FB.start, FB.zone, FB.smart = 0, nil, "normal", nil, true
   for _, e in pairs(boxes) do e:SetText("") end
