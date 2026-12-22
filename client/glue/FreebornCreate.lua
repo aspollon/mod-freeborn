@@ -360,5 +360,5 @@ CharacterCreate:HookScript("OnShow", function()
   FB.sub, FB.extra, FB.way, FB.start, FB.zone, FB.smart = "race", 0, nil, "normal", nil, true
   for _, e in pairs(boxes) do e:SetText("") end
   panel:Hide()
-  pcall(CharacterCreate_LoadStep)
+  if CharacterCreateFrame.state == Enum.CharCreateSteps.ClassRace then pcall(CharacterCreate_LoadStep) end
 end)
