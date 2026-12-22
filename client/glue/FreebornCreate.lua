@@ -1,5 +1,5 @@
--- Freeborn at character creation: every people in one alphabetical list (no side headings), the class, the looks,
--- then the way, the starting area and an optional roleplay sheet. Wraps CoA's own steps; nothing of CoA's file is replaced.
+-- Freeborn at character creation: every people left, the classes right, the model between; then the looks, the way,
+-- the starting area and an optional roleplay sheet. Wraps CoA's own steps; nothing of CoA's file is replaced.
 -- The choice reaches the world through CoA's NewCharacterSetupUtil (or the cvar "freebornChoice"); the Freeborn
 -- add-on claims it at the first login.
 local RACES_FOR_ALL = true -- @RACESFORALL@
@@ -82,69 +82,82 @@ local function Bridge()
   return FB.bridge
 end
 
--- ---------------------------------------------------------------- the panel for the two new steps
+-- ---------------------------------------------------------------- the two new steps, in CoA's own look
+-- No box over the model: the heading sits top left like CoA's "Customize Your Appearance", the choices stand in a
+-- column on the right like the customization options, with CoA's wooden small buttons and its name-field style.
 local panel = CreateFrame("Frame", "FreebornCreatePanel", CharacterCreate)
-panel:SetSize(560, 520)
-panel:SetPoint("CENTER", CharacterCreate, "CENTER", 0, 10)
+panel:SetAllPoints(CharacterCreate)
 panel:SetFrameStrata("HIGH")
-panel:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-  tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
-panel:EnableMouse(true)
 panel:Hide()
 
--- only fonts and templates CoA's own create screen uses, so nothing here can be missing at the login screen
 local function FS(parent, font, r, g, b)
-  local t = parent:CreateFontString(nil, "ARTWORK")
+  local t = parent:CreateFontString(nil, "OVERLAY")
   t:SetFontObject(_G[font] or GlueFontNormal)
   if r then t:SetTextColor(r, g, b) end
   return t
 end
 
-local head = FS(panel, "GlueFontNormal")
-head:SetPoint("TOP", 0, -26)
-local headSub = FS(panel, "GlueFontHighlightSmall")
-headSub:SetPoint("TOP", head, "BOTTOM", 0, -6)
+local head = FS(panel, "GlueFontNormalHuge")
+head:SetPoint("TOPLEFT", 28, -40)
+head:SetTextColor(1, 1, 1)
+local headSub = FS(panel, "GlueFontNormal")
+headSub:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -4)
 
-local function Btn(parent, text, w, x, y, onClick)
-  local ok, b = pcall(CreateFrame, "Button", nil, parent, "CharCreateNavButtonTemplate")
-  if not ok or not b then
-    b = CreateFrame("Button", nil, parent)
-    b:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-      tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    b:SetBackdropColor(0.25, 0.15, 0.06, 0.95)
-    b:SetHighlightTexture("Interface\\Buttons\\UI-Panel-Button-Highlight", "ADD")
-    local t = FS(b, "GlueFontNormalSmall")
-    t:SetPoint("CENTER")
-    b:SetFontString(t)
-  end
-  b:SetSize(w, 30)
-  b:SetPoint("TOP", x, y)
+local COLUMN = CreateFrame("Frame", nil, panel)   -- the right-hand column
+COLUMN:SetSize(330, 620)
+COLUMN:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -30, -70)
+
+-- CoA's own small wooden button (the "Hide Races" one)
+local function Btn(parent, text, w, h, onClick)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(w, h or 28)
+  b:SetNormalTexture("Interface\\Glues\\Common\\Glue-Panel-Button-Up")
+  b:SetPushedTexture("Interface\\Glues\\Common\\Glue-Panel-Button-Down")
+  b:SetHighlightTexture("Interface\\Glues\\Common\\Glue-Panel-Button-Highlight")
+  for _, t in ipairs({ b:GetNormalTexture(), b:GetPushedTexture(), b:GetHighlightTexture() }) do t:SetTexCoord(0, 0.578125, 0, 0.75) end
+  b:GetHighlightTexture():SetBlendMode("ADD")
+  local fs = FS(b, "GlueFontNormalSmall")
+  fs:SetPoint("CENTER")
+  b:SetFontString(fs)
   b:SetText(text)
   b:SetScript("OnClick", onClick)
   return b
 end
 
 local function Mark(b, on)
-  if on then b:LockHighlight() else b:UnlockHighlight() end
+  if on then b:LockHighlight(); b:GetFontString():SetTextColor(1, 1, 1)
+  else b:UnlockHighlight(); b:GetFontString():SetTextColor(1, 0.82, 0) end
+end
+
+local function Field(parent, w, h)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(w, h)
+  f:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+  f:SetBackdropColor(0, 0, 0, 0.75)
+  f:SetBackdropBorderColor(0.8, 0.62, 0.2)
+  return f
 end
 
 -- step 1: the way
-local wayPage = CreateFrame("Frame", nil, panel)
-wayPage:SetAllPoints(panel)
+local wayPage = CreateFrame("Frame", nil, COLUMN)
+wayPage:SetAllPoints(COLUMN)
 local wayButtons, startButtons, zoneButtons = {}, {}, {}
+local wayHead = FS(wayPage, "GlueFontNormal")
+wayHead:SetPoint("TOP", 0, 0)
+wayHead:SetText(de and "Wem folgst du?" or "Whom do you follow?")
 local desc = FS(wayPage, "GlueFontHighlightSmall")
-desc:SetPoint("TOP", 0, -112)
-desc:SetWidth(470)
-local warn = FS(wayPage, "GlueFontHighlightSmall", 1, 0.3, 0.25)
-warn:SetPoint("TOP", 0, -196)
-warn:SetWidth(470)
+desc:SetPoint("TOP", 0, -76)
+desc:SetWidth(320)
+local warn = FS(wayPage, "GlueFontHighlightSmall", 1, 0.35, 0.3)
+warn:SetPoint("TOP", 0, -168)
+warn:SetWidth(320)
 warn:SetText(T.warn)
 local zoneHead = FS(wayPage, "GlueFontNormal")
-zoneHead:SetPoint("TOP", 0, -244)
+zoneHead:SetPoint("TOP", 0, -226)
 zoneHead:SetText(T.start)
-local bridgeLine = FS(wayPage, "GlueFontHighlightSmall", 0.6, 0.6, 0.6)
-bridgeLine:SetPoint("BOTTOM", 0, 22)
-bridgeLine:SetWidth(480)
+local bridgeLine = FS(panel, "GlueFontHighlightSmall", 0.7, 0.7, 0.7)
+bridgeLine:SetPoint("BOTTOM", panel, "BOTTOM", 0, 40)
 
 local function Allowed(e)
   if FB.way == "free" then return true end
@@ -152,43 +165,40 @@ local function Allowed(e)
 end
 
 -- step 2: the sheet
-local sheetPage = CreateFrame("Frame", nil, panel)
-sheetPage:SetAllPoints(panel)
+local sheetPage = CreateFrame("Frame", nil, COLUMN)
+sheetPage:SetAllPoints(COLUMN)
 local boxes = {}
 local smartBox
-smartBox = Btn(sheetPage, "", 90, -205, -76, function() FB.smart = not FB.smart; smartBox:SetText(FB.smart and T.on or T.off) end)
-local smartText = FS(sheetPage, "GlueFontNormalSmall")
-smartText:SetPoint("TOPLEFT", 134, -82)
-smartText:SetWidth(380)
-smartText:SetJustifyH("LEFT")
-smartText:SetText(T.smart)
-local smartNote = FS(sheetPage, "GlueFontHighlightSmall", 0.6, 0.6, 0.6)
-smartNote:SetPoint("TOPLEFT", 44, -114)
-smartNote:SetWidth(470)
-smartNote:SetJustifyH("LEFT")
-smartNote:SetText(T.smartNote)
+smartBox = Btn(sheetPage, "", 140, 28, function() FB.smart = not FB.smart; smartBox:SetText("SmartGen: " .. (FB.smart and T.on or T.off)) end)
+smartBox:SetPoint("TOP", 0, 0)
+local smartNote = FS(sheetPage, "GlueFontHighlightSmall", 0.8, 0.8, 0.8)
+smartNote:SetPoint("TOP", 0, -36)
+smartNote:SetWidth(320)
+smartNote:SetText(T.smart .. ". " .. T.smartNote)
 do
-  local y = -158
-  for _, f in ipairs({ { "TI", 80, 1 }, { "AG", 40, 1 }, { "HO", 80, 1 }, { "PE", 300, 2 }, { "HI", 600, 4 } }) do
+  local y = -110
+  for _, f in ipairs({ { "TI", 80, 1 }, { "AG", 40, 1 }, { "HO", 80, 1 }, { "PE", 300, 3 }, { "HI", 600, 6 } }) do
     local code, max, lines = f[1], f[2], f[3]
     local label = FS(sheetPage, "GlueFontNormalSmall")
-    label:SetPoint("TOPLEFT", 44, y - 6)
+    label:SetPoint("TOPLEFT", 6, y)
     label:SetText(T[code])
-    local e = CreateFrame("EditBox", "FreebornCreateSheet" .. code, sheetPage)
-    e:SetSize(360, 22 * lines)
-    e:SetPoint("TOPLEFT", 150, y)
+    local h = 12 + 14 * lines
+    local box = Field(sheetPage, 320, h)
+    box:SetPoint("TOPLEFT", 0, y - 16)
+    local e = CreateFrame("EditBox", "FreebornCreateSheet" .. code, box)
+    e:SetPoint("TOPLEFT", 8, -6)
+    e:SetPoint("TOPRIGHT", -8, -6)
+    e:SetHeight(h - 12)
     e:SetFontObject(GlueEditBoxFont or GlueFontHighlightSmall)
     e:SetMultiLine(lines > 1)
     e:SetAutoFocus(false)
     e:SetMaxLetters(max)
-    e:SetTextInsets(6, 6, 3, 3)
-    e:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-      tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    e:SetBackdropColor(0, 0, 0, 0.7)
     e:SetScript("OnEscapePressed", e.ClearFocus)
     e:SetScript("OnTabPressed", function() e:ClearFocus() end)
+    box:EnableMouse(true)
+    box:SetScript("OnMouseDown", function() e:SetFocus() end)
     boxes[code] = e
-    y = y - 22 * lines - 12
+    y = y - 16 - h - 10
   end
 end
 
@@ -202,26 +212,25 @@ local function RefreshWay()
   desc:SetText(FB.way == "alliance" and T.aText or FB.way == "horde" and T.hText or FB.way == "free" and T.fText or T.needWay)
   local free = FB.way == "free"
   for key, b in pairs(startButtons) do
-    b:SetShown(free)
+    if free then b:Show() else b:Hide() end
     Mark(b, key == FB.start)
   end
-  warn:SetShown(free and FB.start == "outcast")
-  -- the own people's area only where the way may begin there; else that side's first area
+  if free and FB.start == "outcast" then warn:Show() else warn:Hide() end
   local ownOk = FB.way == "free" or not FB.way or OwnZoneSide() == (FB.way == "alliance" and "A" or "H")
   if FB.zone then
     local ok = false
     for _, e in ipairs(START) do if e.race == FB.zone and Allowed(e) then ok = true end end
     if not ok then FB.zone = nil end
   end
-  local i = 0
   for _, zb in ipairs(zoneButtons) do zb:Hide() end
+  local i = 0
   local function place(entry, text)
     i = i + 1
     local zb = zoneButtons[i]
     zb:SetText(text)
     zb.entry = entry
     zb:ClearAllPoints()
-    zb:SetPoint("TOP", wayPage, "TOP", ((i - 1) % 2 == 0) and -122 or 122, -270 - math.floor((i - 1) / 2) * 34)
+    zb:SetPoint("TOP", wayPage, "TOP", 0, -252 - (i - 1) * 32)
     Mark(zb, FB.zone == entry)
     zb:Show()
   end
@@ -236,13 +245,17 @@ local function RefreshWay()
   bridgeLine:SetText(Bridge() and T.bridgeOk or T.bridgeNo)
 end
 
-wayButtons.alliance = Btn(wayPage, T.alliance, 150, -165, -70, function() FB.way = "alliance"; RefreshWay() end)
-wayButtons.horde = Btn(wayPage, T.horde, 150, 0, -70, function() FB.way = "horde"; RefreshWay() end)
-wayButtons.free = Btn(wayPage, T.free, 150, 165, -70, function() FB.way = "free"; RefreshWay() end)
-startButtons.normal = Btn(wayPage, T.normal, 170, -95, -160, function() FB.start = "normal"; RefreshWay() end)
-startButtons.outcast = Btn(wayPage, T.outcast, 170, 95, -160, function() FB.start = "outcast"; RefreshWay() end)
+for n, key in ipairs({ "alliance", "horde", "free" }) do
+  local b = Btn(wayPage, T[key], 104, 28, function() FB.way = key; RefreshWay() end)
+  b:SetPoint("TOP", wayPage, "TOP", (n - 2) * 108, -28)
+  wayButtons[key] = b
+end
+startButtons.normal = Btn(wayPage, T.normal, 150, 28, function() FB.start = "normal"; RefreshWay() end)
+startButtons.normal:SetPoint("TOP", wayPage, "TOP", -78, -132)
+startButtons.outcast = Btn(wayPage, T.outcast, 150, 28, function() FB.start = "outcast"; RefreshWay() end)
+startButtons.outcast:SetPoint("TOP", wayPage, "TOP", 78, -132)
 for i = 1, 10 do
-  local zb = Btn(wayPage, "", 236, 0, 0, function(self) FB.zone = self.entry; RefreshWay() end)
+  local zb = Btn(wayPage, "", 300, 28, function(self) FB.zone = self.entry; RefreshWay() end)
   zb:Hide()
   zoneButtons[i] = zb
 end
@@ -250,7 +263,8 @@ end
 -- ---------------------------------------------------------------- CoA's pieces we hide while our steps show
 local function CoaPieces(show)
   for _, f in ipairs({ CharCreateCustomizationFrame, CharCreatePreviewFrame, CharacterCreateNameEdit, CharacterCreateRandomName,
-                       CustomizationBG, CharCreateRandomizeButton, CharacterCreateNavigationFrame }) do
+                       CharacterCreateSecondNameEdit, CustomizationBG, CharCreateRandomizeButton, CharacterCreateNavigationFrame,
+                       CharacterCreateFrame.StepName, CharacterCreateFrame.StepSubText }) do
     if f and not show then f:Hide() end
   end
 end
@@ -266,7 +280,7 @@ local function ShowExtra()
   else
     head:SetText(T.sheet); headSub:SetText(T.sheetSub)
     wayPage:Hide(); sheetPage:Show()
-    smartBox:SetText(FB.smart and T.on or T.off)
+    smartBox:SetText("SmartGen: " .. (FB.smart and T.on or T.off))
     CharCreateOkayButton:SetText(T.create)
   end
   CharCreateOkayButton:Enable()
@@ -288,39 +302,102 @@ local function Save()
   end
 end
 
--- ---------------------------------------------------------------- every people in one list
--- CoA lays the peoples out as two sides; here they run alphabetically through all eight columns (four left, four
--- right, the model between), so no column reads as a side. CoA's own buttons, rules and subclass group stay.
+-- ---------------------------------------------------------------- people left, class right, the model between
+-- CoA's own race and class buttons are moved, not copied: clicks, tooltips, rules and hidden races stay CoA's.
+-- Every people is one icon in one grid (the name shows on hover and above the grid); a people CoA keeps twice,
+-- once per side, is shown once, because the way chosen later decides the side.
 local NEUTRAL_SCENE = "HUMAN" -- one scene for every people; the human one is the most neutral of the given ones
-local PER_COLUMN, COLUMN_WIDTH, ROW_HEIGHT, SCALE = 14, 128, 34, 0.54
+local COLS, CELL, ICON_SCALE, CLASS_SCALE = 9, 50, 0.64, 0.6
+
+local function Panel(name, point, x, w, h)
+  local f = CreateFrame("Frame", name, CharacterCreate)
+  f:SetSize(w, h)
+  f:SetPoint(point, CharacterCreate, point, x, -64)
+  f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+    tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
+  f:SetBackdropColor(0, 0, 0, 0.8)
+  f:Hide()
+  local hd = f:CreateFontString(nil, "OVERLAY")
+  hd:SetFontObject(GlueFontNormalLarge or GlueFontNormal)
+  hd:SetPoint("TOP", 0, -22)
+  f.head = hd
+  return f
+end
+local peoplePanel = Panel("FreebornPeoplePanel", "TOPLEFT", 16, 30 + COLS * CELL, 76 + 10 * CELL)
+local classPanel = Panel("FreebornClassPanel", "TOPRIGHT", -16, 340, 76 + 10 * CELL)
+classPanel.head:SetText(de and "Klasse" or "Class")
+
+local SUBCLASS = { ["The Twins"] = true, ["Two-Headed Ogre"] = true }
+
+local function PeopleName()
+  local name = GetNameForRace and GetNameForRace() or nil
+  peoplePanel.head:SetText(name and name ~= "" and name or (de and "Volk" or "People"))
+end
 
 local function LayoutPeople()
-  if not CharacterCreate.numRaces or not CharCreateRaceButtonsFrame then return end
-  local list = {}
+  if not CharacterCreate.numRaces then return end
+  local list, subs, seen = {}, {}, {}
   for i = 1, CharacterCreate.numRaces do
     local b = _G["CharCreateRaceButton" .. i]
     local name = b and b.Text and b.Text:GetText() or ""
-    if b and not b.coaUserHidden and not (COA_SUBCLASS_RACE_GROUP and COA_SUBCLASS_RACE_GROUP[name]) then
-      list[#list + 1] = b
+    if b and not b.coaUserHidden then
+      if seen[name] then b:Hide()
+      else
+        seen[name] = true
+        if SUBCLASS[name] then subs[#subs + 1] = b else list[#list + 1] = b end
+      end
     end
   end
   table.sort(list, function(a, b) return (a.Text:GetText() or "") < (b.Text:GetText() or "") end)
-  local half = PER_COLUMN * 4
+  for _, b in ipairs(subs) do list[#list + 1] = b end   -- the subclass peoples close the grid
   for n, b in ipairs(list) do
     local k = n - 1
-    local right = k >= half
-    local column, row = math.floor((right and k - half or k) / PER_COLUMN), k % PER_COLUMN
-    b:SetScale(SCALE)
+    b:SetParent(peoplePanel)
+    b:SetScale(ICON_SCALE)
     b:ClearAllPoints()
-    if right then
-      -- the right half fills from the inside out, so the alphabet reads on across the model
-      b:SetPoint("TOPRIGHT", CharCreateRaceButtonsFrame, "TOPRIGHT", (-28 - (3 - column) * COLUMN_WIDTH) / SCALE, (-62 - row * ROW_HEIGHT) / SCALE)
-      b:SetFaction("Horde")
-    else
-      b:SetPoint("TOPLEFT", CharCreateRaceButtonsFrame, "TOPLEFT", (28 + column * COLUMN_WIDTH) / SCALE, (-62 - row * ROW_HEIGHT) / SCALE)
-      b:SetFaction("Alliance")
-    end
+    b:SetPoint("TOPLEFT", peoplePanel, "TOPLEFT", (15 + (k % COLS) * CELL) / ICON_SCALE, (-58 - math.floor(k / COLS) * CELL) / ICON_SCALE)
+    if b.Text then b.Text:Hide() end
+    if b.Shadow then b.Shadow:Hide() end
     b:Show()
+  end
+  -- CoA's own "Subclass Races" headings would float alone now
+  if CharCreateRaceButtonsFrame then
+    for _, r in ipairs({ CharCreateRaceButtonsFrame:GetRegions() }) do
+      if r.GetText and r:GetText() == "Subclass Races" then r:Hide() end
+    end
+  end
+  PeopleName()
+end
+
+local function UnderIcon(button)
+  local t = button.Text
+  if not t then return end
+  t:ClearAllPoints()
+  t:SetPoint("TOP", button, "BOTTOM", 0, -2)
+  t:SetWidth(150)
+  t:SetJustifyH("CENTER")
+  if button.Shadow then button.Shadow:Hide() end
+end
+
+local function LayoutClasses()
+  local pool = CharacterCreate.classButtonPool
+  if not pool or CharacterCreate.classGuideActive then return end
+  local list = {}
+  for b in pool:EnumerateActive() do list[#list + 1] = b end
+  table.sort(list, function(a, b) return (a.layoutIndex or 0) < (b.layoutIndex or 0) end)
+  for n, b in ipairs(list) do
+    local k = n - 1
+    b:SetParent(classPanel)
+    b:SetScale(CLASS_SCALE)
+    b:ClearAllPoints()
+    b:SetPoint("TOP", classPanel, "TOP", (((k % 3) - 1) * 104) / CLASS_SCALE, (-56 - math.floor(k / 3) * 66) / CLASS_SCALE)
+    UnderIcon(b)
+    b:Show()
+  end
+  if CharCreateSwapClassesButton then
+    CharCreateSwapClassesButton:SetParent(classPanel)
+    CharCreateSwapClassesButton:ClearAllPoints()
+    CharCreateSwapClassesButton:SetPoint("BOTTOM", classPanel, "BOTTOM", 0, 18)
   end
 end
 
@@ -334,6 +411,9 @@ local function Wrap(name, after)
   end
 end
 Wrap("CharacterCreate_LayoutRaceButtons", LayoutPeople)
+Wrap("CharacterCreate_ShowCoAClasses", LayoutClasses)
+Wrap("CharacterCreate_ShowRegularClasses", LayoutClasses)
+Wrap("CharacterRace_OnClick", PeopleName)
 
 local origBackground = SetBackgroundModel
 function SetBackgroundModel(frame, scene, ...)
@@ -347,14 +427,17 @@ local function Plain() return not CharacterCreate.classGuideActive and not PAID_
 local origLoad = CharacterCreate_LoadStep
 function CharacterCreate_LoadStep(...)
   origLoad(...)
-  if FB.extra > 0 then ShowExtra(); return end
+  if FB.extra > 0 then peoplePanel:Hide(); classPanel:Hide(); ShowExtra(); return end
   panel:Hide()
-  if CharacterCreateFrame.state ~= Enum.CharCreateSteps.ClassRace or not Plain() then return end
+  local here = CharacterCreateFrame.state == Enum.CharCreateSteps.ClassRace and Plain()
+  if here then peoplePanel:Show(); classPanel:Show() else peoplePanel:Hide(); classPanel:Hide() end
+  if not here then return end
   -- the side headings would contradict the free choice
   for _, f in ipairs({ CustomizationLogoAlliance, CustomizationTextAlliance, CustomizationLogoHorde, CustomizationTextHorde }) do
     if f then f:Hide() end
   end
   pcall(LayoutPeople)
+  pcall(LayoutClasses)
 end
 
 local origForward = CharacterCreate_Forward
