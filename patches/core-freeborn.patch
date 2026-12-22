@@ -12,7 +12,7 @@ index fdd00e8e2..6d47a29e3 100644
          }
          break;
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index fd8c40e9a..05e8285a8 100644
+index fd8c40e9a..2bfd80eed 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
 @@ -16,6 +16,8 @@
@@ -24,7 +24,7 @@ index fd8c40e9a..05e8285a8 100644
  #include "AscensionQuestMarkers.h"
  #include "AccountMgr.h"
  #include "AchievementMgr.h"
-@@ -6554,17 +6556,47 @@ TeamId Player::TeamIdForRace(uint8 race)
+@@ -6554,17 +6556,53 @@ TeamId Player::TeamIdForRace(uint8 race)
  
  void Player::SetFactionForRace(uint8 race)
  {
@@ -62,10 +62,16 @@ index fd8c40e9a..05e8285a8 100644
 +        return masks;
 +    }();
 +
-+    // three or more races of one side and none of the other: a side's quest or item, not a race's
++    // races of one side only: three or more mean the side; one or two (a starting area's own quests) let that
++    // people and anyone who walks with that side take it, so every starting area works for every way
 +    for (uint8 side = TEAM_ALLIANCE; side <= TEAM_HORDE; ++side)
-+        if (!(raceMask & sides[side ^ 1]) && std::popcount(raceMask & sides[side]) >= 3)
-+            return IsFreeborn() || GetTeamId(true) == TeamId(side);
++        if (!(raceMask & sides[side ^ 1]) && (raceMask & sides[side]))
++        {
++            bool const walksWith = IsFreeborn() || GetTeamId(true) == TeamId(side);
++            if (std::popcount(raceMask & sides[side]) >= 3)
++                return walksWith;
++            return walksWith || (raceMask & getRaceMask()) != 0;
++        }
 +
 +    return (raceMask & getRaceMask()) != 0;
 +}
@@ -73,7 +79,7 @@ index fd8c40e9a..05e8285a8 100644
  ReputationRank Player::GetReputationRank(uint32 faction) const
  {
      FactionEntry const* factionEntry = sFactionStore.LookupEntry(faction);
-@@ -6678,7 +6710,8 @@ void Player::RewardReputation(Unit* victim)
+@@ -6678,7 +6716,8 @@ void Player::RewardReputation(Unit* victim)
  
      TeamId teamId = GetTeamId(true); // Always check player original reputation when rewarding
  
@@ -83,7 +89,7 @@ index fd8c40e9a..05e8285a8 100644
      {
          float donerep1 = CalculateReputationGain(REPUTATION_SOURCE_KILL, victim->getRewardLevelForTarget(this), static_cast<float>(Rep->RepValue1), ChampioningFaction ? ChampioningFaction : Rep->RepFaction1);
          sScriptMgr->OnPlayerGiveReputation(this, Rep->RepFaction1, donerep1, REPUTATION_SOURCE_KILL);
-@@ -6690,7 +6723,7 @@ void Player::RewardReputation(Unit* victim)
+@@ -6690,7 +6729,7 @@ void Player::RewardReputation(Unit* victim)
          }
      }
  
@@ -92,7 +98,7 @@ index fd8c40e9a..05e8285a8 100644
      {
          float donerep2 = CalculateReputationGain(REPUTATION_SOURCE_KILL, victim->getRewardLevelForTarget(this), static_cast<float>(Rep->RepValue2), ChampioningFaction ? ChampioningFaction : Rep->RepFaction2);
          sScriptMgr->OnPlayerGiveReputation(this, Rep->RepFaction2, donerep2, REPUTATION_SOURCE_KILL);
-@@ -6774,7 +6807,7 @@ void Player::RewardReputation(Quest const* quest)
+@@ -6774,7 +6813,7 @@ void Player::RewardReputation(Quest const* quest)
              continue;
  
          FactionTemplateEntry const* templateEntry = GetAnyFactionTemplateForFaction(factionEntry->ID);
