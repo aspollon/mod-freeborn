@@ -12,7 +12,7 @@ index fdd00e8e2..6d47a29e3 100644
          }
          break;
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index fd8c40e9a..2bfd80eed 100644
+index fd8c40e9a..b3420beeb 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
 @@ -16,6 +16,8 @@
@@ -24,7 +24,7 @@ index fd8c40e9a..2bfd80eed 100644
  #include "AscensionQuestMarkers.h"
  #include "AccountMgr.h"
  #include "AchievementMgr.h"
-@@ -6554,17 +6556,53 @@ TeamId Player::TeamIdForRace(uint8 race)
+@@ -6554,17 +6556,58 @@ TeamId Player::TeamIdForRace(uint8 race)
  
  void Player::SetFactionForRace(uint8 race)
  {
@@ -47,11 +47,11 @@ index fd8c40e9a..2bfd80eed 100644
  }
  
 +// A mask of one side's races stands for that side: it follows the side a
-+// character chose, and never stops a Freeborn. Any other mask is about races.
-+bool Player::MatchesRaceMask(uint32 raceMask) const
++// character chose, and never stops a Freeborn. No answer: a mask about races.
++std::optional<bool> Player::WayMatchesRaceMask(uint32 raceMask) const
 +{
 +    if (!raceMask)
-+        return true;
++        return std::nullopt;
 +
 +    static std::array<uint32, 2> const sides = []
 +    {
@@ -73,13 +73,18 @@ index fd8c40e9a..2bfd80eed 100644
 +            return walksWith || (raceMask & getRaceMask()) != 0;
 +        }
 +
-+    return (raceMask & getRaceMask()) != 0;
++    return std::nullopt;
++}
++
++bool Player::MatchesRaceMask(uint32 raceMask) const
++{
++    return WayMatchesRaceMask(raceMask).value_or(!raceMask || (raceMask & getRaceMask()) != 0);
 +}
 +
  ReputationRank Player::GetReputationRank(uint32 faction) const
  {
      FactionEntry const* factionEntry = sFactionStore.LookupEntry(faction);
-@@ -6678,7 +6716,8 @@ void Player::RewardReputation(Unit* victim)
+@@ -6678,7 +6721,8 @@ void Player::RewardReputation(Unit* victim)
  
      TeamId teamId = GetTeamId(true); // Always check player original reputation when rewarding
  
@@ -89,7 +94,7 @@ index fd8c40e9a..2bfd80eed 100644
      {
          float donerep1 = CalculateReputationGain(REPUTATION_SOURCE_KILL, victim->getRewardLevelForTarget(this), static_cast<float>(Rep->RepValue1), ChampioningFaction ? ChampioningFaction : Rep->RepFaction1);
          sScriptMgr->OnPlayerGiveReputation(this, Rep->RepFaction1, donerep1, REPUTATION_SOURCE_KILL);
-@@ -6690,7 +6729,7 @@ void Player::RewardReputation(Unit* victim)
+@@ -6690,7 +6734,7 @@ void Player::RewardReputation(Unit* victim)
          }
      }
  
@@ -98,7 +103,7 @@ index fd8c40e9a..2bfd80eed 100644
      {
          float donerep2 = CalculateReputationGain(REPUTATION_SOURCE_KILL, victim->getRewardLevelForTarget(this), static_cast<float>(Rep->RepValue2), ChampioningFaction ? ChampioningFaction : Rep->RepFaction2);
          sScriptMgr->OnPlayerGiveReputation(this, Rep->RepFaction2, donerep2, REPUTATION_SOURCE_KILL);
-@@ -6774,7 +6813,7 @@ void Player::RewardReputation(Quest const* quest)
+@@ -6774,7 +6818,7 @@ void Player::RewardReputation(Quest const* quest)
              continue;
  
          FactionTemplateEntry const* templateEntry = GetAnyFactionTemplateForFaction(factionEntry->ID);
@@ -108,10 +113,10 @@ index fd8c40e9a..2bfd80eed 100644
              bool hostile = (GetTeamId() == TEAM_ALLIANCE) ? templateEntry->IsHostileToAlliancePlayers()
                                                            : templateEntry->IsHostileToHordePlayers();
 diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
-index 06195181f..ebb6a7564 100644
+index 06195181f..de469c584 100644
 --- a/src/server/game/Entities/Player/Player.h
 +++ b/src/server/game/Entities/Player/Player.h
-@@ -2321,7 +2321,16 @@ public:
+@@ -2321,7 +2321,17 @@ public:
      void CheckAreaExploreAndOutdoor();
  
      static TeamId TeamIdForRace(uint8 race);
@@ -125,11 +130,12 @@ index 06195181f..ebb6a7564 100644
 +    void SetFreeborn(uint8 freeborn) { m_freeborn = freeborn; }
 +    // faction template worn instead of the race's own; 0 = the race's
 +    void SetFactionOverride(uint32 factionTemplate) { m_factionOverride = factionTemplate; }
++    [[nodiscard]] std::optional<bool> WayMatchesRaceMask(uint32 raceMask) const;
 +    [[nodiscard]] bool MatchesRaceMask(uint32 raceMask) const;
      void SetFactionForRace(uint8 race);
      void setTeamId(TeamId teamid) { m_team = teamid; };
  
-@@ -3070,6 +3079,9 @@ protected:
+@@ -3070,6 +3080,9 @@ protected:
      ObjectGuid m_companionLootGuid;
  
      TeamId m_team;
@@ -140,21 +146,25 @@ index 06195181f..ebb6a7564 100644
      uint16 m_additionalSaveTimer; // pussywizard
      uint8 m_additionalSaveMask; // pussywizard
 diff --git a/src/server/game/Entities/Player/PlayerQuest.cpp b/src/server/game/Entities/Player/PlayerQuest.cpp
-index b6339801a..0622a7a54 100644
+index b6339801a..91492b569 100644
 --- a/src/server/game/Entities/Player/PlayerQuest.cpp
 +++ b/src/server/game/Entities/Player/PlayerQuest.cpp
-@@ -1222,10 +1222,7 @@ bool Player::SatisfyQuestClass(Quest const* qInfo, bool msg) const
+@@ -1222,6 +1222,15 @@ bool Player::SatisfyQuestClass(Quest const* qInfo, bool msg) const
  
  bool Player::SatisfyQuestRace(Quest const* qInfo, bool msg) const
  {
--    uint32 reqraces = qInfo->GetAllowableRaces();
--    if (reqraces == 0)
--        return true;
--    if ((reqraces & getRaceMask()) == 0)
-+    if (!MatchesRaceMask(qInfo->GetAllowableRaces()))
-     {
-         if (msg)
-             SendCanTakeQuestResponse(INVALIDREASON_QUEST_FAILED_WRONG_RACE);
++    if (std::optional<bool> byWay = WayMatchesRaceMask(qInfo->GetAllowableRaces()))
++    {
++        if (*byWay)
++            return true;
++        if (msg)
++            SendCanTakeQuestResponse(INVALIDREASON_QUEST_FAILED_WRONG_RACE);
++        return false;
++    }
++
+     uint32 reqraces = qInfo->GetAllowableRaces();
+     if (reqraces == 0)
+         return true;
 diff --git a/src/server/game/Entities/Player/PlayerStorage.cpp b/src/server/game/Entities/Player/PlayerStorage.cpp
 index 5921a43cd..3c51da396 100644
 --- a/src/server/game/Entities/Player/PlayerStorage.cpp
