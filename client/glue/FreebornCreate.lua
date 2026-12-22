@@ -307,7 +307,7 @@ end
 -- Every people is one icon in one grid (the name shows on hover and above the grid); a people CoA keeps twice,
 -- once per side, is shown once, because the way chosen later decides the side.
 local NEUTRAL_SCENE = "HUMAN" -- one scene for every people; the human one is the most neutral of the given ones
-local COLS, CELL, ICON_SCALE, CLASS_SCALE = 9, 50, 0.64, 0.6
+local COLS, CELL, ICON_SCALE, CLASS_SCALE = 9, 50, 0.64, 0.52
 
 local function Panel(name, point, x, w, h)
   local f = CreateFrame("Frame", name, CharacterCreate)
@@ -374,32 +374,71 @@ local function UnderIcon(button)
   if not t then return end
   t:ClearAllPoints()
   t:SetPoint("TOP", button, "BOTTOM", 0, -2)
-  t:SetWidth(150)
+  t:SetWidth(128)
   t:SetJustifyH("CENTER")
   if button.Shadow then button.Shadow:Hide() end
 end
 
+-- CoA's classes and the classic ones together, no switch: the classic buttons come from CoA's own pool, as
+-- mod-classic-classes adds them, and close the panel under a heading of their own
+local CLASSIC = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+local classicHead = classPanel:CreateFontString(nil, "OVERLAY")
+classicHead:SetFontObject(GlueFontNormalSmall or GlueFontNormal)
+classicHead:SetText(de and "Klassische Klassen" or "Classic classes")
+
 local function LayoutClasses()
   local pool = CharacterCreate.classButtonPool
-  if not pool or CharacterCreate.classGuideActive then return end
-  local list = {}
-  for b in pool:EnumerateActive() do list[#list + 1] = b end
-  table.sort(list, function(a, b) return (a.layoutIndex or 0) < (b.layoutIndex or 0) end)
-  for n, b in ipairs(list) do
-    local k = n - 1
-    b:SetParent(classPanel)
-    b:SetScale(CLASS_SCALE)
-    b:ClearAllPoints()
-    b:SetPoint("TOP", classPanel, "TOP", (((k % 3) - 1) * 104) / CLASS_SCALE, (-56 - math.floor(k / 3) * 66) / CLASS_SCALE)
-    UnderIcon(b)
-    b:Show()
+  if not pool or CharacterCreate.classGuideActive or CharacterCreate.classesVisible == "REGULAR" then return end
+  local have = {}
+  for b in pool:EnumerateActive() do have[b:GetID()] = b end
+  for n, token in ipairs(CLASSIC) do
+    local id = Enum.Class and Enum.Class[token]
+    if id and not have[id] and C_CharacterCreate.CanCreateClass(id) then
+      local className, classFile = GetClassInfo(id)
+      if className and classFile then
+        local b = pool:Acquire()
+        b:SetID(id)
+        b.layoutIndex = 100 + n
+        b:Show()
+        b:SetClass(className, classFile, true)
+      end
+    elseif id and have[id] then
+      have[id].layoutIndex = 100 + n
+    end
   end
-  if CharCreateSwapClassesButton then
-    CharCreateSwapClassesButton:SetParent(classPanel)
-    CharCreateSwapClassesButton:ClearAllPoints()
-    CharCreateSwapClassesButton:SetPoint("BOTTOM", classPanel, "BOTTOM", 0, 18)
+  local coa, classic = {}, {}
+  for b in pool:EnumerateActive() do
+    if (b.layoutIndex or 0) >= 100 then classic[#classic + 1] = b else coa[#coa + 1] = b end
   end
+  local byIndex = function(a, b) return (a.layoutIndex or 0) < (b.layoutIndex or 0) end
+  table.sort(coa, byIndex)
+  table.sort(classic, byIndex)
+  local COLS4, W, H = 4, 80, 50
+  local function place(list, top)
+    for n, b in ipairs(list) do
+      local k = n - 1
+      b:SetParent(classPanel)
+      b:SetScale(CLASS_SCALE)
+      b:ClearAllPoints()
+      b:SetPoint("TOP", classPanel, "TOP", (((k % COLS4) - (COLS4 - 1) / 2) * W) / CLASS_SCALE, (top - math.floor(k / COLS4) * H) / CLASS_SCALE)
+      UnderIcon(b)
+      b:Show()
+    end
+    return top - math.ceil(#list / COLS4) * H
+  end
+  local y = place(coa, -52)
+  classicHead:ClearAllPoints()
+  classicHead:SetPoint("TOP", classPanel, "TOP", 0, y - 2)
+  if #classic > 0 then classicHead:Show() else classicHead:Hide() end
+  place(classic, y - 22)
+  if CharCreateSwapClassesButton then CharCreateSwapClassesButton:Hide() end
 end
+
+-- mod-classic-classes wraps CoA's class view after this file; lay out once everything has run
+local later = CreateFrame("Frame")
+later:Hide()
+later:SetScript("OnUpdate", function(self) self:Hide(); pcall(LayoutClasses) end)
+local function LayoutClassesLater() later:Show() end
 
 local function Wrap(name, after)
   local orig = _G[name]
@@ -411,8 +450,7 @@ local function Wrap(name, after)
   end
 end
 Wrap("CharacterCreate_LayoutRaceButtons", LayoutPeople)
-Wrap("CharacterCreate_ShowCoAClasses", LayoutClasses)
-Wrap("CharacterCreate_ShowRegularClasses", LayoutClasses)
+Wrap("CharacterCreate_ShowCoAClasses", LayoutClassesLater)
 Wrap("CharacterRace_OnClick", PeopleName)
 
 local origBackground = SetBackgroundModel
@@ -437,7 +475,7 @@ function CharacterCreate_LoadStep(...)
     if f then f:Hide() end
   end
   pcall(LayoutPeople)
-  pcall(LayoutClasses)
+  LayoutClassesLater()
 end
 
 local origForward = CharacterCreate_Forward
