@@ -53,9 +53,14 @@
   }
  ],
  "client": {
-  "why": "The window in which a new character chooses its way, and the two faction templates a Freeborn wears (without them the client would colour names and allow attacks by the race's side).",
+  "why": "The new character creation (people, class, looks, then way, starting area and roleplay sheet), the window that asks in the world when the creation could not pass the choice on, and the two faction templates a Freeborn wears (without them the client would colour names and allow attacks by the race's side).",
   "patch": {
    "edits": [
+    {
+     "file": "Interface\\GlueXML\\GlueXML.toc",
+     "insertAfter": "CharacterCreate.xml",
+     "line": "FreebornCreate.lua"
+    },
     {
      "file": "DBFilesClient\\FactionTemplate.dbc",
      "copyRows": {
@@ -104,10 +109,24 @@
       }
      }
     }
+   ],
+   "files": [
+    {
+     "from": "client/glue/FreebornCreate.lua",
+     "to": "Interface\\GlueXML\\FreebornCreate.lua",
+     "fill": {
+      "marker": "@RACESFORALL@",
+      "conf": "mod_freeborn.conf",
+      "key": "Freeborn.RacesForAll",
+      "default": "1",
+      "line": "local RACES_FOR_ALL = (\"{text}\" ~= \"0\") -- @RACESFORALL@"
+     }
+    }
    ]
   },
   "addons": [
    "client/AddOns/Freeborn"
-  ]
+  ],
+  "clearCache": true
  }
 }

@@ -1,7 +1,8 @@
 # mod-freeborn
 
-A way of one's own for every character on a Conquest of Azeroth server (AzerothCore). When a new character first
-steps into the world it chooses:
+A way of one's own for every character on a Conquest of Azeroth server (AzerothCore). A new character is made in
+this order: its people, its class, its looks, then its way, its starting area and (optionally) a roleplay sheet. The
+ways:
 
 | Way | Who | Standing at the start | Other players |
 | --- | --- | --- | --- |
@@ -23,10 +24,21 @@ faction and its careful specification goes to Kalibros (Esteria, `docs/design/Fr
   side-wide race masks (quests, items) follow the side, lets a Freeborn take both sides' content and standing, and keeps
   the faction a character wears through every reset.
 - The world SQL (two faction templates, 9910 and 9911) and the character SQL (`character_freeborn`).
-- The client: the two rows in `DBFilesClient\FactionTemplate.dbc` and the `Freeborn` add-on (the choice window).
+- The client: the two rows in `DBFilesClient\FactionTemplate.dbc`, `client/glue/FreebornCreate.lua` in the login
+  screen (listed in `GlueXML.toc` after `CharacterCreate.xml`) and the `Freeborn` add-on.
 - Cross-faction interaction in `worldserver.conf` (chat, channels, groups, guilds, auction house, calendar, arena).
 
 AFK Realm does all of this from `afk-realm.json`.
+
+## How the choice reaches the world
+
+The login screen cannot speak to the server. `FreebornCreate.lua` therefore writes the choice into the cvar
+`freebornChoice` (name, way, starting area, the sheet), and the `Freeborn` add-on claims it with `.freeborn claim`
+when that character first enters the world, before anything else happens. Where the client refuses the cvar, the way
+step says so and the add-on's window asks again in the world. The sheet goes to AFK Roleplay (mod-ollama-chat-coa);
+with SmartGen on, its language model fills what was left empty and the sheet window opens with the draft.
+
+A later CoA64 client will send the choice with the creation itself, so the character is made at its starting area.
 
 ## Commands
 
@@ -37,6 +49,6 @@ AFK Realm does all of this from `afk-realm.json`.
 
 ## Not yet
 
-- The choice in the character creation screen itself (with the roleplay sheet and SmartGen): needs a change to the
-  CoA64 client. Until then the window opens at the first login.
+- Sending the choice with the creation itself (needs the CoA64 client); until then the character enters the world at
+  its race's place and is moved to the chosen start at once.
 - Playerbots taking ways of their own, the wilderness camp start, learning languages, prices and greetings by standing.

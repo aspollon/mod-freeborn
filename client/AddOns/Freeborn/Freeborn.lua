@@ -1,5 +1,6 @@
 -- Freeborn: the way a new character takes, asked once at its first steps into the world. The server (mod-freeborn)
 -- whispers FB CHOOSE to a fresh character; the choice goes back as .freeborn claim <way> [race of the starting area].
+-- A choice already made at character creation is claimed without asking.
 
 local START = {   -- starting areas by the race whose area it is
   { race = 1, name = "Northshire (Elwynn Forest)", side = "A" },
@@ -17,6 +18,16 @@ local WAYS = {
   horde = { title = "Horde", text = "Join the Horde. Orgrimmar, Thunder Bluff, the Undercity and Silvermoon are your home; the Alliance is your enemy." },
   free = { title = "Freeborn", text = "Belong to no one. Every people meets you as a stranger; what you do decides who welcomes you and who hunts you." },
 }
+
+local CONTEXT = {
+  alliance = "a sworn member of the Alliance", horde = "a sworn member of the Horde",
+  free = "Freeborn: bound to no side, a stranger to every people but their own",
+  outcast = "an outcast, driven out by their own people and hunted by every other",
+}
+local function Remember(way)
+  FreebornDB = FreebornDB or {}
+  FreebornDB.context = CONTEXT[way]
+end
 
 local chosen = { way = nil, start = "normal", zone = nil }
 local racesForAll, raceSide = true, "A"
@@ -120,7 +131,10 @@ startButtons.outcast = Button("Hardcore start", 160, 90, -168, function() chosen
 confirm = Button("Begin", 180, 0, -360, function()
   local way = chosen.way == "free" and (chosen.start == "outcast" and "outcast" or "free") or chosen.way
   SendChatMessage(".freeborn claim " .. way .. (chosen.zone and (" " .. chosen.zone) or ""), "SAY")
+  Remember(way)
   f:Hide()
+  -- the roleplay sheet comes next, with SmartGen at hand
+  if AFKRP_TakeSheet then AFKRP_TakeSheet({}, false, CONTEXT[way]) end
 end)
 
 local function Open()
@@ -131,6 +145,32 @@ local function Open()
   chosen.way, chosen.start, chosen.zone = nil, "normal", nil
   Refresh()
   f:Show()
+end
+
+-- the choice made at character creation (FreebornCreate.lua in the login screen), carried in a cvar
+local CVAR = "freebornChoice"
+
+local function Pending()
+  pcall(RegisterCVar, CVAR, "")
+  local ok, v = pcall(GetCVar, CVAR)
+  if not ok or not v or v == "" then return nil end
+  local p = { strsplit("\t", v) }
+  if p[1] ~= "1" or (p[2] or ""):lower() ~= (UnitName("player") or ""):lower() then return nil end
+  return { way = p[3], zone = tonumber(p[4]) or 0, smart = p[5] == "1",
+           sheet = { TI = p[6] or "", AG = p[7] or "", HO = p[8] or "", PE = p[9] or "", HI = p[10] or "" } }
+end
+
+
+local function Consume(rec)
+  pcall(SetCVar, CVAR, "")
+  Remember(rec.way)
+  SendChatMessage(".freeborn claim " .. rec.way .. (rec.zone > 0 and (" " .. rec.zone) or ""), "SAY")
+  local own = false
+  for _, v in pairs(rec.sheet) do if v ~= "" then own = true end end
+  -- AFK Roleplay keeps the sheet; without it the sheet has nowhere to go
+  if AFKRP_TakeSheet and (own or rec.smart) then
+    AFKRP_TakeSheet(rec.sheet, rec.smart, CONTEXT[rec.way])
+  end
 end
 
 local ev = CreateFrame("Frame")
@@ -146,7 +186,8 @@ ev:SetScript("OnEvent", function(_, event, prefix, msg, channel)
   local cmd, a, b = strsplit("\t", msg or "")
   if cmd == "CHOOSE" then
     racesForAll, raceSide = a == "1", b or "A"
-    Open()
+    local rec = Pending()
+    if rec then Consume(rec) else Open() end
   elseif cmd == "CHOSEN" then
     f:Hide()
   end

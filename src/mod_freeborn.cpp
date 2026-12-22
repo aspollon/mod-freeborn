@@ -229,6 +229,9 @@ namespace
         if ((way == WAY_ALLIANCE || way == WAY_HORDE) && (way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE) != raceTeam &&
             !g_cfg.racesForAll)
             return "On this realm your people can only follow its own side, or be Freeborn.";
+        // a side's member from the other side's people starts in that side's first area, not among its enemies
+        if (!zoneRace && (way == WAY_ALLIANCE || way == WAY_HORDE) && (way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE) != raceTeam)
+            zoneRace = way == WAY_ALLIANCE ? RACE_HUMAN : RACE_ORC;
         if (zoneRace)
         {
             TeamId const zoneTeam = Player::TeamIdForRace(zoneRace);
