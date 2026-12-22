@@ -1,0 +1,185 @@
+diff --git a/src/server/game/Conditions/ConditionMgr.cpp b/src/server/game/Conditions/ConditionMgr.cpp
+index fdd00e8e2..6d47a29e3 100644
+--- a/src/server/game/Conditions/ConditionMgr.cpp
++++ b/src/server/game/Conditions/ConditionMgr.cpp
+@@ -124,7 +124,7 @@ bool Condition::Meets(ConditionSourceInfo& sourceInfo)
+             {
+                 // Xinef: DB Data compatibility...
+                 uint32 teamOld = player->GetTeamId() == TEAM_ALLIANCE ? ALLIANCE : HORDE;
+-                condMeets = teamOld == ConditionValue1;
++                condMeets = teamOld == ConditionValue1 || player->IsFreeborn();   // a Freeborn takes either side's content
+             }
+         }
+         break;
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+index fd8c40e9a..05e8285a8 100644
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -16,6 +16,8 @@
+  */
+ 
+ #include "Player.h"
++#include <array>
++#include <bit>
+ #include "AscensionQuestMarkers.h"
+ #include "AccountMgr.h"
+ #include "AchievementMgr.h"
+@@ -6554,17 +6556,47 @@ TeamId Player::TeamIdForRace(uint8 race)
+ 
+ void Player::SetFactionForRace(uint8 race)
+ {
+-    m_team = TeamIdForRace(race);
++    m_team = m_sideTeam != TEAM_NEUTRAL ? m_sideTeam : TeamIdForRace(race);
+ 
+     sScriptMgr->OnPlayerUpdateFaction(this);
+ 
+     if (GetTeamId(true) != GetTeamId())
+         return;
+ 
++    if (m_factionOverride)
++    {
++        SetFaction(m_factionOverride);
++        return;
++    }
++
+     ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(race);
+     SetFaction(rEntry ? rEntry->FactionID : 0);
+ }
+ 
++// A mask of one side's races stands for that side: it follows the side a
++// character chose, and never stops a Freeborn. Any other mask is about races.
++bool Player::MatchesRaceMask(uint32 raceMask) const
++{
++    if (!raceMask)
++        return true;
++
++    static std::array<uint32, 2> const sides = []
++    {
++        std::array<uint32, 2> masks{};
++        for (ChrRacesEntry const* race : sChrRacesStore)
++            if (race->RaceID >= 1 && race->RaceID <= 32 && race->alliance < 2)
++                masks[race->TeamID == 1 ? TEAM_HORDE : TEAM_ALLIANCE] |= 1u << (race->RaceID - 1);
++        return masks;
++    }();
++
++    // three or more races of one side and none of the other: a side's quest or item, not a race's
++    for (uint8 side = TEAM_ALLIANCE; side <= TEAM_HORDE; ++side)
++        if (!(raceMask & sides[side ^ 1]) && std::popcount(raceMask & sides[side]) >= 3)
++            return IsFreeborn() || GetTeamId(true) == TeamId(side);
++
++    return (raceMask & getRaceMask()) != 0;
++}
++
+ ReputationRank Player::GetReputationRank(uint32 faction) const
+ {
+     FactionEntry const* factionEntry = sFactionStore.LookupEntry(faction);
+@@ -6678,7 +6710,8 @@ void Player::RewardReputation(Unit* victim)
+ 
+     TeamId teamId = GetTeamId(true); // Always check player original reputation when rewarding
+ 
+-    if (Rep->RepFaction1 && (!Rep->TeamDependent || teamId == TEAM_ALLIANCE))
++    // a Freeborn earns both sides' standing
++    if (Rep->RepFaction1 && (!Rep->TeamDependent || teamId == TEAM_ALLIANCE || IsFreeborn()))
+     {
+         float donerep1 = CalculateReputationGain(REPUTATION_SOURCE_KILL, victim->getRewardLevelForTarget(this), static_cast<float>(Rep->RepValue1), ChampioningFaction ? ChampioningFaction : Rep->RepFaction1);
+         sScriptMgr->OnPlayerGiveReputation(this, Rep->RepFaction1, donerep1, REPUTATION_SOURCE_KILL);
+@@ -6690,7 +6723,7 @@ void Player::RewardReputation(Unit* victim)
+         }
+     }
+ 
+-    if (Rep->RepFaction2 && (!Rep->TeamDependent || teamId == TEAM_HORDE))
++    if (Rep->RepFaction2 && (!Rep->TeamDependent || teamId == TEAM_HORDE || IsFreeborn()))
+     {
+         float donerep2 = CalculateReputationGain(REPUTATION_SOURCE_KILL, victim->getRewardLevelForTarget(this), static_cast<float>(Rep->RepValue2), ChampioningFaction ? ChampioningFaction : Rep->RepFaction2);
+         sScriptMgr->OnPlayerGiveReputation(this, Rep->RepFaction2, donerep2, REPUTATION_SOURCE_KILL);
+@@ -6774,7 +6807,7 @@ void Player::RewardReputation(Quest const* quest)
+             continue;
+ 
+         FactionTemplateEntry const* templateEntry = GetAnyFactionTemplateForFaction(factionEntry->ID);
+-        if (templateEntry)
++        if (templateEntry && !IsFreeborn())
+         {
+             bool hostile = (GetTeamId() == TEAM_ALLIANCE) ? templateEntry->IsHostileToAlliancePlayers()
+                                                           : templateEntry->IsHostileToHordePlayers();
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+index 06195181f..ebb6a7564 100644
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -2321,7 +2321,16 @@ public:
+     void CheckAreaExploreAndOutdoor();
+ 
+     static TeamId TeamIdForRace(uint8 race);
+-    [[nodiscard]] TeamId GetTeamId(bool original = false) const { return original ? TeamIdForRace(getRace(true)) : m_team; };
++    // original = the side the character belongs to: the one chosen at creation, else its race's (a Freeborn keeps its race's for two-sided systems)
++    [[nodiscard]] TeamId GetTeamId(bool original = false) const { return original ? (m_sideTeam != TEAM_NEUTRAL ? m_sideTeam : TeamIdForRace(getRace(true))) : m_team; };
++    void SetSideTeam(TeamId teamId) { m_sideTeam = teamId; }
++    // 0 = belongs to a side, 1 = Freeborn, 2 = Freeborn cast out (every people hostile)
++    [[nodiscard]] uint8 GetFreeborn() const { return m_freeborn; }
++    [[nodiscard]] bool IsFreeborn() const { return m_freeborn != 0; }
++    void SetFreeborn(uint8 freeborn) { m_freeborn = freeborn; }
++    // faction template worn instead of the race's own; 0 = the race's
++    void SetFactionOverride(uint32 factionTemplate) { m_factionOverride = factionTemplate; }
++    [[nodiscard]] bool MatchesRaceMask(uint32 raceMask) const;
+     void SetFactionForRace(uint8 race);
+     void setTeamId(TeamId teamid) { m_team = teamid; };
+ 
+@@ -3070,6 +3079,9 @@ protected:
+     ObjectGuid m_companionLootGuid;
+ 
+     TeamId m_team;
++    TeamId m_sideTeam = TEAM_NEUTRAL;
++    uint8 m_freeborn = 0;
++    uint32 m_factionOverride = 0;
+     uint32 m_nextSave; // pussywizard
+     uint16 m_additionalSaveTimer; // pussywizard
+     uint8 m_additionalSaveMask; // pussywizard
+diff --git a/src/server/game/Entities/Player/PlayerQuest.cpp b/src/server/game/Entities/Player/PlayerQuest.cpp
+index b6339801a..0622a7a54 100644
+--- a/src/server/game/Entities/Player/PlayerQuest.cpp
++++ b/src/server/game/Entities/Player/PlayerQuest.cpp
+@@ -1222,10 +1222,7 @@ bool Player::SatisfyQuestClass(Quest const* qInfo, bool msg) const
+ 
+ bool Player::SatisfyQuestRace(Quest const* qInfo, bool msg) const
+ {
+-    uint32 reqraces = qInfo->GetAllowableRaces();
+-    if (reqraces == 0)
+-        return true;
+-    if ((reqraces & getRaceMask()) == 0)
++    if (!MatchesRaceMask(qInfo->GetAllowableRaces()))
+     {
+         if (msg)
+             SendCanTakeQuestResponse(INVALIDREASON_QUEST_FAILED_WRONG_RACE);
+diff --git a/src/server/game/Entities/Player/PlayerStorage.cpp b/src/server/game/Entities/Player/PlayerStorage.cpp
+index 5921a43cd..3c51da396 100644
+--- a/src/server/game/Entities/Player/PlayerStorage.cpp
++++ b/src/server/game/Entities/Player/PlayerStorage.cpp
+@@ -2414,17 +2414,17 @@ InventoryResult Player::CanUseItem(ItemTemplate const* proto) const
+         return EQUIP_ERR_ITEM_NOT_FOUND;
+     }
+ 
+-    if (proto->HasFlag2(ITEM_FLAG2_FACTION_HORDE) && GetTeamId(true) != TEAM_HORDE)
++    if (proto->HasFlag2(ITEM_FLAG2_FACTION_HORDE) && !IsFreeborn() && GetTeamId(true) != TEAM_HORDE)
+     {
+         return EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
+     }
+ 
+-    if (proto->HasFlag2(ITEM_FLAG2_FACTION_ALLIANCE) && GetTeamId(true) != TEAM_ALLIANCE)
++    if (proto->HasFlag2(ITEM_FLAG2_FACTION_ALLIANCE) && !IsFreeborn() && GetTeamId(true) != TEAM_ALLIANCE)
+     {
+         return EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
+     }
+ 
+-    if ((proto->AllowableClass & getClassMask()) == 0 || (proto->AllowableRace & getRaceMask()) == 0)
++    if ((proto->AllowableClass & getClassMask()) == 0 || !MatchesRaceMask(proto->AllowableRace))
+     {
+         return EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
+     }
+@@ -2497,7 +2497,7 @@ InventoryResult Player::CanRollForItemInLFG(ItemTemplate const* proto, WorldObje
+     if (proto->HasFlag2(ITEM_FLAG2_EVERYONE_CAN_ROLL_NEED))
+         return EQUIP_ERR_OK;
+ 
+-    if ((proto->AllowableClass & getClassMask()) == 0 || (proto->AllowableRace & getRaceMask()) == 0)
++    if ((proto->AllowableClass & getClassMask()) == 0 || !MatchesRaceMask(proto->AllowableRace))
+         return EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
+ 
+     if (proto->RequiredSpell != 0 && !HasSpellOrTwin(proto->RequiredSpell))

@@ -1,0 +1,6 @@
+## Interface: 30300
+## Title: Freeborn
+## Notes: Choose your way when a new character first steps into the world: Alliance, Horde or Freeborn.
+## Author: aspollon
+## Version: 1.0
+Freeborn.lua

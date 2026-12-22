@@ -1,0 +1,397 @@
+/*
+ * mod-freeborn: a character's way through the world, chosen at creation - Alliance, Horde, Freeborn (with every people
+ * neutral) or Freeborn cast out (with every people hostile). Any race may take any way. How the peoples treat a
+ * character then follows its standing with them, as the game already does for a Horde player in Stormwind.
+ * Needs the core patch in patches/; see README.md.
+ */
+
+#include "Chat.h"
+#include "CommandScript.h"
+#include "Config.h"
+#include "DBCStores.h"
+#include "DatabaseEnv.h"
+#include "GameGraveyard.h"
+#include "Log.h"
+#include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "Player.h"
+#include "ReputationMgr.h"
+#include "ScriptMgr.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+
+#include <string>
+#include <unordered_set>
+
+using namespace Acore::ChatCommands;
+
+namespace
+{
+    enum Way : uint8
+    {
+        WAY_RACE = 0,       // no row: the race's own side, as without the module
+        WAY_ALLIANCE = 1,
+        WAY_HORDE = 2,
+        WAY_FREEBORN = 3,
+        WAY_OUTCAST = 4,
+    };
+
+    struct Config
+    {
+        bool enable = true;
+        bool racesForAll = true;
+        uint32 freebornTemplate = 9910;
+        uint32 outcastTemplate = 9911;
+        uint32 allianceTemplate = 1;    // the Human player's: friendly to the Alliance
+        uint32 hordeTemplate = 2;       // the Orc player's
+        int32 homeStanding = 3000;      // Friendly
+        int32 outcastStanding = -3500;  // Hostile
+        uint32 claimMinutes = 30;
+    } g_cfg;
+
+    char const* WayName(uint8 way)
+    {
+        switch (way)
+        {
+            case WAY_ALLIANCE: return "Alliance";
+            case WAY_HORDE: return "Horde";
+            case WAY_FREEBORN: return "Freeborn";
+            case WAY_OUTCAST: return "Freeborn, cast out";
+            default: return "of its race's side";
+        }
+    }
+
+    uint8 WayFromWord(std::string const& word)
+    {
+        if (word == "alliance") return WAY_ALLIANCE;
+        if (word == "horde") return WAY_HORDE;
+        if (word == "free" || word == "freeborn") return WAY_FREEBORN;
+        if (word == "outcast" || word == "hardcore") return WAY_OUTCAST;
+        return WAY_RACE;
+    }
+
+    uint8 LoadWay(ObjectGuid::LowType guid)
+    {
+        if (QueryResult r = CharacterDatabase.Query("SELECT `way` FROM `character_freeborn` WHERE `guid` = {}", guid))
+            return r->Fetch()[0].Get<uint8>();
+        return WAY_RACE;
+    }
+
+    // Side, Freeborn state and faction template onto the player; the core keeps them through every faction reset.
+    void Apply(Player* p, uint8 way)
+    {
+        TeamId const raceTeam = Player::TeamIdForRace(p->getRace(true));
+        switch (way)
+        {
+            case WAY_ALLIANCE:
+            case WAY_HORDE:
+            {
+                TeamId const side = way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE;
+                p->SetSideTeam(side);
+                p->SetFreeborn(0);
+                p->SetFactionOverride(side == raceTeam ? 0 : (side == TEAM_ALLIANCE ? g_cfg.allianceTemplate : g_cfg.hordeTemplate));
+                break;
+            }
+            case WAY_FREEBORN:
+            case WAY_OUTCAST:
+                p->SetSideTeam(TEAM_NEUTRAL);   // two-sided systems keep the race's side
+                p->SetFreeborn(way == WAY_FREEBORN ? 1 : 2);
+                p->SetFactionOverride(way == WAY_FREEBORN ? g_cfg.freebornTemplate : g_cfg.outcastTemplate);
+                break;
+            default:
+                p->SetSideTeam(TEAM_NEUTRAL);
+                p->SetFreeborn(0);
+                p->SetFactionOverride(0);
+                break;
+        }
+        if (!p->InBattleground())   // a battleground's side is the cross-faction module's
+            p->SetFactionForRace(p->getRace(true));
+    }
+
+    // The factions of the peoples and their cities: everything under the Alliance and the Horde, their war fronts and
+    // their Northrend vanguards.
+    bool IsPeoples(FactionEntry const* f)
+    {
+        static std::unordered_set<uint32> const heads = { 469, 67, 891, 892, 1037, 1052 };
+        for (int depth = 0; f && depth < 3; ++depth)
+        {
+            if (heads.count(f->team))
+                return true;
+            f = f->team ? sFactionStore.LookupEntry(f->team) : nullptr;
+        }
+        return false;
+    }
+
+    // The people a race starts best with is its home (Stormwind for a human, Thunder Bluff for a tauren); this finds
+    // the custom races' homes too.
+    FactionEntry const* Home(Player* p)
+    {
+        FactionEntry const* best = nullptr;
+        int32 bestRep = 0;
+        for (FactionEntry const* f : sFactionStore)
+        {
+            if (!f->CanHaveReputation() || !IsPeoples(f))
+                continue;
+            int32 rep = ReputationMgr::GetBaseReputation(f, p->getRaceMask(), p->getClassMask());
+            if (rep > bestRep)
+                best = f, bestRep = rep;
+        }
+        return best;
+    }
+
+    // A race that stands on the other side: the standing a native of the chosen side starts with.
+    uint32 RaceMaskOfSide(TeamId side)
+    {
+        for (ChrRacesEntry const* race : sChrRacesStore)
+            if (race->RaceID >= 1 && race->RaceID <= 32 && race->alliance < 2 && Player::TeamIdForRace(race->RaceID) == side)
+                return 1u << (race->RaceID - 1);
+        return 1;
+    }
+
+    // Starting standing with the peoples for a way.
+    void SeedStanding(Player* p, uint8 way)
+    {
+        if (way == WAY_RACE)
+            return;
+        ReputationMgr& rm = p->GetReputationMgr();
+        FactionEntry const* home = Home(p);
+        TeamId const raceTeam = Player::TeamIdForRace(p->getRace(true));
+        uint32 const sideMask = way == WAY_ALLIANCE ? RaceMaskOfSide(TEAM_ALLIANCE) : RaceMaskOfSide(TEAM_HORDE);
+        for (FactionEntry const* f : sFactionStore)
+        {
+            if (!f->CanHaveReputation() || !IsPeoples(f) || !rm.GetState(f))
+                continue;
+            int32 standing;
+            switch (way)
+            {
+                case WAY_FREEBORN:
+                    standing = f == home ? g_cfg.homeStanding : 0;
+                    break;
+                case WAY_OUTCAST:
+                    standing = g_cfg.outcastStanding;
+                    break;
+                default:
+                    if ((way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE) == raceTeam)
+                        continue;   // a native: the game's own start
+                    standing = ReputationMgr::GetBaseReputation(f, sideMask, p->getClassMask());
+                    if (f == home)
+                        standing = std::max(standing, g_cfg.homeStanding);
+                    break;
+            }
+            rm.SetOneFactionReputation(f, float(standing), false);   // no spillover onto the neighbours
+            rm.SetAtWar(f->reputationListID, standing < -3000);
+            if (way != WAY_OUTCAST)
+                rm.SetVisible(f);
+        }
+        rm.SendStates();
+    }
+
+    // A fresh character's first start in a starting area of another race (the zone's race; the class's own place if it
+    // has one, else any class of that race).
+    bool SendToStart(Player* p, uint8 zoneRace)
+    {
+        PlayerInfo const* info = sObjectMgr->GetPlayerInfo(zoneRace, p->getClass());
+        for (uint8 c = 1; (!info || !info->displayId_m) && c < MAX_CLASSES; ++c)
+            info = sObjectMgr->GetPlayerInfo(zoneRace, c);
+        if (!info || !info->displayId_m)
+            return false;
+        WorldLocation start(info->mapId, info->positionX, info->positionY, info->positionZ, info->orientation);
+        p->SetHomebind(start, info->areaId);
+        p->TeleportTo(info->mapId, info->positionX, info->positionY, info->positionZ, info->orientation);
+        return true;
+    }
+
+    bool CanStillChoose(Player* p)
+    {
+        return g_cfg.enable && p->GetLevel() == 1 && p->GetTotalPlayedTime() <= g_cfg.claimMinutes * MINUTE &&
+               LoadWay(p->GetGUID().GetCounter()) == WAY_RACE;
+    }
+
+    void Whisper(Player* p, std::string const& msg)
+    {
+        WorldPacket data;
+        ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_ADDON, p, p, msg);
+        p->SendDirectMessage(&data);
+    }
+
+    // The way a player may still take: only a fresh character, once.
+    std::string Claim(Player* p, uint8 way, uint8 zoneRace)
+    {
+        if (!g_cfg.enable)
+            return "The world knows no other ways on this realm.";
+        if (way == WAY_RACE)
+            return "Choose alliance, horde, free or outcast.";
+        if (LoadWay(p->GetGUID().GetCounter()) != WAY_RACE)
+            return "Your way is already chosen.";
+        if (!CanStillChoose(p))
+            return "Only a new character can still choose its way.";
+        TeamId const raceTeam = Player::TeamIdForRace(p->getRace(true));
+        if ((way == WAY_ALLIANCE || way == WAY_HORDE) && (way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE) != raceTeam &&
+            !g_cfg.racesForAll)
+            return "On this realm your people can only follow its own side, or be Freeborn.";
+        if (zoneRace)
+        {
+            TeamId const zoneTeam = Player::TeamIdForRace(zoneRace);
+            bool const ok = way == WAY_FREEBORN || way == WAY_OUTCAST || (way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE) == zoneTeam;
+            if (!ok)
+                return "That starting area belongs to the other side.";
+        }
+
+        CharacterDatabase.DirectExecute("REPLACE INTO `character_freeborn` (`guid`, `way`, `chosen_at`) VALUES ({}, {}, UNIX_TIMESTAMP())",
+                                        p->GetGUID().GetCounter(), way);
+        Apply(p, way);
+        SeedStanding(p, way);
+        if (zoneRace && zoneRace != p->getRace(true))
+            SendToStart(p, zoneRace);
+        if (way == WAY_OUTCAST)
+            p->UpdatePvP(true, true);
+        LOG_INFO("module", "Freeborn: {} takes the way: {}.", p->GetName(), WayName(way));
+        Whisper(p, "FB\tCHOSEN");
+        return std::string("Your way: ") + WayName(way) + ".";
+    }
+}
+
+class FreebornPlayer : public PlayerScript
+{
+public:
+    FreebornPlayer() : PlayerScript("FreebornPlayer", {
+        PLAYERHOOK_ON_LOAD_FROM_DB, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_UPDATE_ZONE, PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD }) { }
+
+    // a fresh character is asked for its way (the Freeborn add-on opens its window); "1" = any race may join either side
+    void OnPlayerLogin(Player* p) override
+    {
+        if (!p->GetSession()->IsBot() && CanStillChoose(p))
+            Whisper(p, std::string("FB\tCHOOSE\t") + (g_cfg.racesForAll ? "1" : "0") + "\t" +
+                       (Player::TeamIdForRace(p->getRace(true)) == TEAM_HORDE ? "H" : "A"));
+    }
+
+    void OnPlayerLoadFromDB(Player* p) override
+    {
+        if (g_cfg.enable)
+            if (uint8 way = LoadWay(p->GetGUID().GetCounter()))
+                Apply(p, way);
+    }
+
+    // the cast out are always open to a fight, outside sanctuaries
+    void OnPlayerUpdateZone(Player* p, uint32 /*newZone*/, uint32 newArea) override
+    {
+        if (p->GetFreeborn() != 2)
+            return;
+        AreaTableEntry const* area = sAreaTableStore.LookupEntry(newArea);
+        if (area && (area->flags & AREA_FLAG_SANCTUARY))
+            return;
+        if (!p->IsPvP())
+            p->UpdatePvP(true, true);
+    }
+
+    // a Freeborn rises at the nearest graveyard of any people
+    void OnPlayerBeforeChooseGraveyard(Player* p, TeamId /*teamId*/, bool nearCorpse, uint32& graveyardOverride) override
+    {
+        if (!p->IsFreeborn() || graveyardOverride)
+            return;
+        WorldLocation loc = nearCorpse ? p->GetCorpseLocation() : p->GetWorldLocation();
+        uint32 zone = 0, area = 0;
+        if (!nearCorpse)
+            p->GetZoneAndAreaId(zone, area);
+        else if (Map const* m = p->GetMapId() == loc.GetMapId() ? p->GetMap() : nullptr)
+            m->GetZoneAndAreaId(p->GetPhaseMask(), zone, area, loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ());
+        if (!zone)
+            return;
+        if (GraveyardStruct const* gy = sGraveyard->GetClosestGraveyard(loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(),
+                                                                         loc.GetPositionZ(), TEAM_NEUTRAL, area, zone, false))
+            graveyardOverride = gy->ID;
+    }
+};
+
+class FreebornCommand : public CommandScript
+{
+public:
+    FreebornCommand() : CommandScript("FreebornCommand") { }
+
+    ChatCommandTable GetCommands() const override
+    {
+        static ChatCommandTable sub =
+        {
+            { "claim", HandleClaim, SEC_PLAYER, Console::No },
+            { "ask", HandleAsk, SEC_PLAYER, Console::No },
+            { "status", HandleStatus, SEC_PLAYER, Console::No },
+            { "set", HandleSet, SEC_GAMEMASTER, Console::No },
+        };
+        static ChatCommandTable root = { { "freeborn", sub } };
+        return root;
+    }
+
+    // .freeborn claim <alliance|horde|free|outcast> [race of the starting area]: sent by the creation screen's choice
+    static bool HandleClaim(ChatHandler* handler, std::string way, Optional<uint8> zoneRace)
+    {
+        if (Player* p = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr)
+            handler->SendSysMessage(Claim(p, WayFromWord(way), zoneRace.value_or(0)));
+        return true;
+    }
+
+    // .freeborn ask: the add-on, once the interface is up, asks whether this character still chooses its way
+    static bool HandleAsk(ChatHandler* handler)
+    {
+        Player* p = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
+        if (p && CanStillChoose(p))
+            Whisper(p, std::string("FB\tCHOOSE\t") + (g_cfg.racesForAll ? "1" : "0") + "\t" +
+                       (Player::TeamIdForRace(p->getRace(true)) == TEAM_HORDE ? "H" : "A"));
+        return true;
+    }
+
+    static bool HandleStatus(ChatHandler* handler)
+    {
+        if (Player* p = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr)
+            handler->PSendSysMessage("Your way: {}.", WayName(LoadWay(p->GetGUID().GetCounter())));
+        return true;
+    }
+
+    // .freeborn set <alliance|horde|free|outcast|race> on the selected player: for tests; standing is seeded anew
+    static bool HandleSet(ChatHandler* handler, std::string word)
+    {
+        Player* target = handler->getSelectedPlayerOrSelf();
+        if (!target)
+            return false;
+        uint8 way = WayFromWord(word);
+        if (way == WAY_RACE)
+            CharacterDatabase.DirectExecute("DELETE FROM `character_freeborn` WHERE `guid` = {}", target->GetGUID().GetCounter());
+        else
+            CharacterDatabase.DirectExecute("REPLACE INTO `character_freeborn` (`guid`, `way`, `chosen_at`) VALUES ({}, {}, UNIX_TIMESTAMP())",
+                                            target->GetGUID().GetCounter(), way);
+        Apply(target, way);
+        SeedStanding(target, way);
+        handler->PSendSysMessage("{} now: {}.", target->GetName(), WayName(way));
+        return true;
+    }
+};
+
+class FreebornWorld : public WorldScript
+{
+public:
+    FreebornWorld() : WorldScript("FreebornWorld", { WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_STARTUP }) { }
+
+    void OnAfterConfigLoad(bool /*reload*/) override
+    {
+        g_cfg.enable = sConfigMgr->GetOption<bool>("Freeborn.Enable", true);
+        g_cfg.racesForAll = sConfigMgr->GetOption<bool>("Freeborn.RacesForAll", true);
+        g_cfg.freebornTemplate = sConfigMgr->GetOption<uint32>("Freeborn.FactionTemplate", 9910);
+        g_cfg.outcastTemplate = sConfigMgr->GetOption<uint32>("Freeborn.OutcastFactionTemplate", 9911);
+        g_cfg.homeStanding = sConfigMgr->GetOption<int32>("Freeborn.HomeStanding", 3000);
+        g_cfg.outcastStanding = sConfigMgr->GetOption<int32>("Freeborn.OutcastStanding", -3500);
+        g_cfg.claimMinutes = sConfigMgr->GetOption<uint32>("Freeborn.ClaimMinutes", 30);
+    }
+
+    void OnStartup() override
+    {
+        if (g_cfg.enable && (!sFactionTemplateStore.LookupEntry(g_cfg.freebornTemplate) || !sFactionTemplateStore.LookupEntry(g_cfg.outcastTemplate)))
+            LOG_ERROR("module", "Freeborn: faction templates {} and {} are missing; is the module's world SQL applied?",
+                      g_cfg.freebornTemplate, g_cfg.outcastTemplate);
+    }
+};
+
+void Addmod_freebornScripts()
+{
+    new FreebornPlayer();
+    new FreebornCommand();
+    new FreebornWorld();
+}

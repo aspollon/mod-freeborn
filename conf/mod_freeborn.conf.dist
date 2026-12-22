@@ -1,0 +1,54 @@
+[worldserver]
+
+########################################
+# mod-freeborn
+########################################
+#
+#    Freeborn.Enable
+#        Description: Characters can take a way of their own at creation: Alliance, Horde, Freeborn (every people
+#                     neutral, standing decides the rest) or Freeborn cast out (every people hostile). Off, every
+#                     character follows its race's side again; chosen ways stay stored.
+#        Default:     1
+#
+Freeborn.Enable = 1
+
+#
+#    Freeborn.RacesForAll
+#        Description: Any race may join either side (an Alliance tauren, a Horde human). Off, only Freeborn are free in
+#                     their race; Alliance and Horde keep their own races.
+#        Default:     1
+#
+Freeborn.RacesForAll = 1
+
+#
+#    Freeborn.FactionTemplate
+#    Freeborn.OutcastFactionTemplate
+#        Description: The faction templates a Freeborn and a cast out Freeborn wear (the module's world SQL adds them,
+#                     the client needs the same rows).
+#        Default:     9910, 9911
+#
+Freeborn.FactionTemplate = 9910
+Freeborn.OutcastFactionTemplate = 9911
+
+#
+#    Freeborn.HomeStanding
+#        Description: Starting standing of a Freeborn with its own people (3000 = Friendly). Every other people starts
+#                     at 0 (Neutral). Also the least a character starts with at home on the other side.
+#        Default:     3000
+#
+Freeborn.HomeStanding = 3000
+
+#
+#    Freeborn.OutcastStanding
+#        Description: Starting standing of a cast out Freeborn with every people (-3500 = Hostile: guards attack).
+#        Default:     -3500
+#
+Freeborn.OutcastStanding = -3500
+
+#
+#    Freeborn.ClaimMinutes
+#        Description: How long after creation (played time, at level 1) a character can still take its way. The
+#                     creation screen sends the choice at the first login.
+#        Default:     30
+#
+Freeborn.ClaimMinutes = 30

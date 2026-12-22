@@ -1,0 +1,113 @@
+{
+ "about": "Read by AFK Realm (https://github.com/aspollon/AFK-Realm) when it builds the server. Without AFK Realm, apply the core patch, set these values by hand and add the two FactionTemplate rows to the client: see README.md.",
+ "patches": [
+  {
+   "name": "A way of one's own",
+   "target": "core",
+   "file": "patches/core-freeborn.patch",
+   "why": "Every character keeps the side it chose and whether it is Freeborn. Quests, items and conditions meant for a side follow that choice instead of the race, a Freeborn takes both sides' content and standing, and the faction a character wears survives every reset."
+  }
+ ],
+ "settings": [
+  {
+   "file": "worldserver.conf",
+   "key": "AllowTwoSide.Interaction.Chat",
+   "value": "1",
+   "why": "Freeborn and both sides speak to one another."
+  },
+  {
+   "file": "worldserver.conf",
+   "key": "AllowTwoSide.Interaction.Channel",
+   "value": "1",
+   "why": "One set of channels for everyone."
+  },
+  {
+   "file": "worldserver.conf",
+   "key": "AllowTwoSide.Interaction.Group",
+   "value": "1",
+   "why": "Groups of any people and any way."
+  },
+  {
+   "file": "worldserver.conf",
+   "key": "AllowTwoSide.Interaction.Guild",
+   "value": "1",
+   "why": "Guilds of any people and any way."
+  },
+  {
+   "file": "worldserver.conf",
+   "key": "AllowTwoSide.Interaction.Auction",
+   "value": "1",
+   "why": "One market for the whole world."
+  },
+  {
+   "file": "worldserver.conf",
+   "key": "AllowTwoSide.Interaction.Calendar",
+   "value": "1",
+   "why": "Invitations across the ways."
+  },
+  {
+   "file": "worldserver.conf",
+   "key": "AllowTwoSide.Interaction.Arena",
+   "value": "1",
+   "why": "Arena teams of any people."
+  }
+ ],
+ "client": {
+  "why": "The window in which a new character chooses its way, and the two faction templates a Freeborn wears (without them the client would colour names and allow attacks by the race's side).",
+  "patch": {
+   "edits": [
+    {
+     "file": "DBFilesClient\\FactionTemplate.dbc",
+     "copyRows": {
+      "match": {
+       "0": 1
+      },
+      "set": {
+       "0": 9910,
+       "1": 1,
+       "2": 0,
+       "3": 1,
+       "4": 0,
+       "5": 8,
+       "6": 0,
+       "7": 0,
+       "8": 0,
+       "9": 0,
+       "10": 0,
+       "11": 0,
+       "12": 0,
+       "13": 0
+      }
+     }
+    },
+    {
+     "file": "DBFilesClient\\FactionTemplate.dbc",
+     "copyRows": {
+      "match": {
+       "0": 1
+      },
+      "set": {
+       "0": 9911,
+       "1": 1,
+       "2": 0,
+       "3": 1,
+       "4": 0,
+       "5": 9,
+       "6": 0,
+       "7": 0,
+       "8": 0,
+       "9": 0,
+       "10": 0,
+       "11": 0,
+       "12": 0,
+       "13": 0
+      }
+     }
+    }
+   ]
+  },
+  "addons": [
+   "client/AddOns/Freeborn"
+  ]
+ }
+}
