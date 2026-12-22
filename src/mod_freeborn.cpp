@@ -149,6 +149,29 @@ namespace
     }
 
     // Starting standing with the peoples for a way.
+    // The game hides the other side's peoples from a race for good (FACTION_FLAG_INVISIBLE_FORCED, again at every
+    // login); one who walks another way must see them, or the standings meant to guide them never show.
+    void ShowPeoples(Player* p)
+    {
+        ReputationMgr& rm = p->GetReputationMgr();
+        for (FactionEntry const* f : sFactionStore)
+        {
+            if (!f->CanHaveReputation() || !IsPeoples(f))
+                continue;
+            FactionState* state = const_cast<FactionState*>(rm.GetState(f));
+            if (!state)
+                continue;
+            if (state->Flags & (FACTION_FLAG_INVISIBLE_FORCED | FACTION_FLAG_HIDDEN))
+            {
+                state->Flags &= ~(FACTION_FLAG_INVISIBLE_FORCED | FACTION_FLAG_HIDDEN);
+                state->needSend = true;
+                state->needSave = true;
+            }
+            rm.SetVisible(f);
+        }
+        rm.SendStates();
+    }
+
     void SeedStanding(Player* p, uint8 way)
     {
         if (way == WAY_RACE)
@@ -180,10 +203,8 @@ namespace
             }
             rm.SetOneFactionReputation(f, float(standing), false);   // no spillover onto the neighbours
             rm.SetAtWar(f->reputationListID, standing < -3000);
-            if (way != WAY_OUTCAST)
-                rm.SetVisible(f);
         }
-        rm.SendStates();
+        ShowPeoples(p);
     }
 
     // A fresh character's first start in a starting area of another race (the zone's race; the class's own place if it
@@ -263,6 +284,8 @@ public:
     // a fresh character is asked for its way (the Freeborn add-on opens its window); "1" = any race may join either side
     void OnPlayerLogin(Player* p) override
     {
+        if (g_cfg.enable && (p->IsFreeborn() || p->GetTeamId(true) != Player::TeamIdForRace(p->getRace(true))))
+            ShowPeoples(p);
         if (!p->GetSession()->IsBot() && CanStillChoose(p))
             Whisper(p, std::string("FB\tCHOOSE\t") + (g_cfg.racesForAll ? "1" : "0") + "\t" +
                        (Player::TeamIdForRace(p->getRace(true)) == TEAM_HORDE ? "H" : "A"));
