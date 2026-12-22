@@ -283,7 +283,7 @@ end
 -- ---------------------------------------------------------------- people and class side by side
 -- CoA's own race and class buttons are moved, not copied: their clicks, icons, tooltips and rules stay CoA's.
 -- People on the left (by family, with search and pages), classes on the right, the model in the middle.
-local NEUTRAL_SCENE = "NIGHTELF" -- one scene for every people; a side's banners would contradict the free choice
+local NEUTRAL_SCENE = "TAUREN" -- one scene for every people (tents on open plains, no banner); a side's banners would contradict the free choice
 local COLS, ROWS, SCALE = 5, 8, 0.6
 local FAMILIES = {
   { key = "elves", de = "Elfen", en = "Elves", pat = { "elf", "nightborne", "naga" } },
