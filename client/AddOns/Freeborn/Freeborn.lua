@@ -152,9 +152,10 @@ end
 local CVAR = "freebornChoice"
 
 local function Pending()
-  local v
+  local v, keyed
   if NewCharacterSetupUtil and NewCharacterSetupUtil.GetCharacterData then
     v = NewCharacterSetupUtil.GetCharacterData(UnitName("player"), "freeborn")
+    keyed = v ~= nil and v ~= ""
   end
   if not v or v == "" then
     pcall(RegisterCVar, CVAR, "")
@@ -164,7 +165,12 @@ local function Pending()
   end
   if not v or v == "" then return nil end
   local p = { strsplit("\t", v) }
-  if p[1] ~= "1" or (p[2] or ""):lower() ~= (UnitName("player") or ""):lower() then return nil end
+  if p[1] ~= "1" then return nil end
+  -- CoA's store is kept per character already; the cvar is not, so there the name must match (first name or all)
+  if not keyed then
+    local me, n = (UnitName("player") or ""):lower(), (p[2] or ""):lower()
+    if n ~= me and n ~= (me:match("^(%S+)") or me) then return nil end
+  end
   return { way = p[3], zone = tonumber(p[4]) or 0, smart = p[5] == "1",
            sheet = { TI = p[6] or "", AG = p[7] or "", HO = p[8] or "", PE = p[9] or "", HI = p[10] or "" } }
 end

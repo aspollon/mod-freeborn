@@ -180,6 +180,8 @@ namespace
         FactionEntry const* home = Home(p);
         TeamId const raceTeam = Player::TeamIdForRace(p->getRace(true));
         uint32 const sideMask = way == WAY_ALLIANCE ? RaceMaskOfSide(TEAM_ALLIANCE) : RaceMaskOfSide(TEAM_HORDE);
+        uint32 set = 0;
+        ShowPeoples(p);   // first: the game refuses to make peace with a faction it keeps hidden
         for (FactionEntry const* f : sFactionStore)
         {
             if (!f->CanHaveReputation() || !IsPeoples(f) || !rm.GetState(f))
@@ -203,8 +205,10 @@ namespace
             }
             rm.SetOneFactionReputation(f, float(standing), false);   // no spillover onto the neighbours
             rm.SetAtWar(f->reputationListID, standing < -3000);
+            ++set;
         }
-        ShowPeoples(p);
+        rm.SendStates();
+        LOG_INFO("module", "Freeborn: {} - standing set with {} peoples for the way {}.", p->GetName(), set, WayName(way));
     }
 
     // A fresh character's first start in a starting area of another race (the zone's race; the class's own place if it
@@ -367,8 +371,20 @@ public:
 
     static bool HandleStatus(ChatHandler* handler)
     {
-        if (Player* p = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr)
-            handler->PSendSysMessage("Your way: {}.", WayName(LoadWay(p->GetGUID().GetCounter())));
+        Player* p = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
+        if (!p)
+            return true;
+        handler->PSendSysMessage("Your way: {} (side {}, faction template {}).", WayName(LoadWay(p->GetGUID().GetCounter())),
+                                 p->GetTeamId(true) == TEAM_ALLIANCE ? "Alliance" : p->GetTeamId(true) == TEAM_HORDE ? "Horde" : "none",
+                                 p->GetFaction());
+        // what the server itself holds: the reaction of NPCs follows these numbers, not the client's list
+        ReputationMgr const& rm = p->GetReputationMgr();
+        for (uint32 id : { 72u, 47u, 69u, 76u, 81u, 68u, 530u, 911u, 729u, 730u })
+            if (FactionEntry const* f = sFactionStore.LookupEntry(id))
+                if (FactionState const* st = rm.GetState(f))
+                    handler->PSendSysMessage("{}: {} (base {}, own {}), flags {}, at war {}.", f->name[0], rm.GetReputation(f),
+                                             ReputationMgr::GetBaseReputation(f, p->getRaceMask(), p->getClassMask()), st->Standing,
+                                             uint32(st->Flags), rm.IsAtWar(f) ? "yes" : "no");
         return true;
     }
 
