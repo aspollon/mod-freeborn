@@ -147,13 +147,22 @@ local function Open()
   f:Show()
 end
 
--- the choice made at character creation (FreebornCreate.lua in the login screen), carried in a cvar
+-- the choice made at character creation (FreebornCreate.lua in the login screen), carried by CoA's
+-- NewCharacterSetupUtil or a cvar; only a fresh character is asked (FB CHOOSE), so an old record does no harm
 local CVAR = "freebornChoice"
 
 local function Pending()
-  pcall(RegisterCVar, CVAR, "")
-  local ok, v = pcall(GetCVar, CVAR)
-  if not ok or not v or v == "" then return nil end
+  local v
+  if NewCharacterSetupUtil and NewCharacterSetupUtil.GetCharacterData then
+    v = NewCharacterSetupUtil.GetCharacterData(UnitName("player"), "freeborn")
+  end
+  if not v or v == "" then
+    pcall(RegisterCVar, CVAR, "")
+    local ok
+    ok, v = pcall(GetCVar, CVAR)
+    if not ok then v = nil end
+  end
+  if not v or v == "" then return nil end
   local p = { strsplit("\t", v) }
   if p[1] ~= "1" or (p[2] or ""):lower() ~= (UnitName("player") or ""):lower() then return nil end
   return { way = p[3], zone = tonumber(p[4]) or 0, smart = p[5] == "1",

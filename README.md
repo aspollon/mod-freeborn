@@ -35,10 +35,10 @@ AFK Realm does all of this from `afk-realm.json`.
 
 ## How the choice reaches the world
 
-The login screen cannot speak to the server. `FreebornCreate.lua` therefore writes the choice into the cvar
-`freebornChoice` (name, way, starting area, the sheet), and the `Freeborn` add-on claims it with `.freeborn claim`
-when that character first enters the world, before anything else happens. Where the client refuses the cvar, the way
-step says so and the add-on's window asks again in the world. The sheet goes to AFK Roleplay (mod-ollama-chat-coa);
+The login screen cannot speak to the server. `FreebornCreate.lua` therefore hands the choice (name, way, starting
+area, the sheet) to CoA's own `NewCharacterSetupUtil`, which keeps it in the WTF folder once the creation succeeded
+(older clients: the cvar `freebornChoice`), and the `Freeborn` add-on claims it with `.freeborn claim` when that
+character first enters the world. Where neither works, the way step says so and the add-on's window asks again. The sheet goes to AFK Roleplay (mod-ollama-chat-coa);
 with SmartGen on, its language model fills what was left empty and the sheet window opens with the draft.
 
 A later CoA64 client will send the choice with the creation itself, so the character is made at its starting area.

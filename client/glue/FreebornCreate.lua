@@ -1,6 +1,7 @@
 -- Freeborn at character creation: people and class side by side (the model between them), then the looks, then
 -- the way, the starting area and an optional roleplay sheet. Wraps CoA's own steps; nothing of CoA's file is replaced.
--- The choice reaches the world through the cvar "freebornChoice"; the Freeborn add-on claims it at the first login.
+-- The choice reaches the world through CoA's NewCharacterSetupUtil (or the cvar "freebornChoice"); the Freeborn
+-- add-on claims it at the first login.
 local RACES_FOR_ALL = true -- @RACESFORALL@
 local ROLEPLAY = true -- @ROLEPLAY@
 
@@ -68,8 +69,10 @@ local function OwnZoneSide()
   return Side()
 end
 
--- the cvar API is strict at the login screen: probe once, never touch it outside pcall
+-- CoA's own glue-to-world store (NewCharacterSetupUtil, kept in the WTF folder per realm and name) only keeps
+-- what was set once the creation succeeded; a cvar is the fallback for clients without it
 local function Bridge()
+  if NewCharacterSetupUtil and NewCharacterSetupUtil.SetPendingKeyValue then return true end
   if FB.bridge ~= nil then return FB.bridge end
   pcall(RegisterCVar, CVAR, "")
   local okSet = pcall(SetCVar, CVAR, "probe")
@@ -277,7 +280,12 @@ local function Save()
   local name = CharacterCreateNameEdit and CharacterCreateNameEdit:GetText() or ""
   local parts = { "1", Clean(name), way, tostring(FB.zone or 0), FB.smart and "1" or "0" }
   for _, code in ipairs({ "TI", "AG", "HO", "PE", "HI" }) do parts[#parts + 1] = Clean(boxes[code]:GetText()) end
-  pcall(SetCVar, CVAR, table.concat(parts, "\t"))
+  local record = table.concat(parts, "\t")
+  if NewCharacterSetupUtil and NewCharacterSetupUtil.SetPendingKeyValue then
+    NewCharacterSetupUtil.SetPendingKeyValue("freeborn", record)
+  else
+    pcall(SetCVar, CVAR, record)
+  end
 end
 
 -- ---------------------------------------------------------------- people and class side by side
