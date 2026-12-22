@@ -1,7 +1,10 @@
 # mod-freeborn
 
 A way of one's own for every character on a Conquest of Azeroth server (AzerothCore). A new character is made in
-this order: its people, its class, its looks, then its way, its starting area and (optionally) a roleplay sheet. The
+this order: its people and class (side by side, the model between them: every people by family, with search and
+pages, so that even 80 peoples fit), its looks, then its way, its starting area and, where AFK Roleplay
+(mod-ollama-chat-coa) runs, a roleplay sheet. Every people stands before the same scene, so no side's banner
+suggests a side. The
 ways:
 
 | Way | Who | Standing at the start | Other players |

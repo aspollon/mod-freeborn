@@ -114,13 +114,22 @@
     {
      "from": "client/glue/FreebornCreate.lua",
      "to": "Interface\\GlueXML\\FreebornCreate.lua",
-     "fill": {
-      "marker": "@RACESFORALL@",
-      "conf": "mod_freeborn.conf",
-      "key": "Freeborn.RacesForAll",
-      "default": "1",
-      "line": "local RACES_FOR_ALL = (\"{text}\" ~= \"0\") -- @RACESFORALL@"
-     }
+     "fill": [
+      {
+       "marker": "@RACESFORALL@",
+       "conf": "mod_freeborn.conf",
+       "key": "Freeborn.RacesForAll",
+       "default": "1",
+       "line": "local RACES_FOR_ALL = (\"{text}\" ~= \"0\") -- @RACESFORALL@"
+      },
+      {
+       "marker": "@ROLEPLAY@",
+       "conf": "mod_ollama_chat.conf",
+       "key": "OllamaChat.RP.Enable",
+       "default": "0",
+       "line": "local ROLEPLAY = (\"{text}\" ~= \"0\") -- @ROLEPLAY@"
+      }
+     ]
     }
    ]
   },

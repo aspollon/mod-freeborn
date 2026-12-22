@@ -1,11 +1,12 @@
--- Freeborn at character creation: the people first, then the calling, then the looks, then the way, the starting
--- area and an optional roleplay sheet. Wraps CoA's own steps; nothing of CoA's file is replaced.
+-- Freeborn at character creation: people and class side by side (the model between them), then the looks, then
+-- the way, the starting area and an optional roleplay sheet. Wraps CoA's own steps; nothing of CoA's file is replaced.
 -- The choice reaches the world through the cvar "freebornChoice"; the Freeborn add-on claims it at the first login.
 local RACES_FOR_ALL = true -- @RACESFORALL@
+local ROLEPLAY = true -- @ROLEPLAY@
 
 local de = GetLocale() == "deDE"
 local T = de and {
-  people = "Wähle dein Volk", peopleSub = "Die Fraktion wählst du später",
+  people = "Volk und Klasse", peopleSub = "Jedes Volk, jede Klasse: wem du folgst, wählst du später",
   calling = "Wähle deine Klasse", way = "Dein Weg", waySub = "Wem du folgst und wo du beginnst",
   sheet = "Rollenspielbogen", sheetSub = "Freiwillig, im Spiel jederzeit änderbar (/rp edit)",
   next = "Weiter", create = "Erstellen",
@@ -23,7 +24,7 @@ local T = de and {
   bridgeNo = "Dieser Client kann die Wahl nicht weitergeben: Sie wird beim ersten Betreten der Welt noch einmal abgefragt.",
   needWay = "Wähle zuerst einen Weg.", on = "An", off = "Aus",
 } or {
-  people = "Choose your people", peopleSub = "Your side comes later",
+  people = "People and class", peopleSub = "Any people, any class: whom you follow comes later",
   calling = "Choose your class", way = "Your way", waySub = "Whom you follow and where you begin",
   sheet = "Roleplay sheet", sheetSub = "Optional, changeable in the game at any time (/rp edit)",
   next = "Next", create = "Create",
@@ -55,7 +56,7 @@ local START = {
 }
 local CVAR = "freebornChoice"
 
-local FB = { sub = "race", extra = 0, way = nil, start = "normal", zone = nil, smart = true, bridge = nil }
+local FB = { extra = 0, way = nil, start = "normal", zone = nil, smart = true, bridge = nil }
 
 local function Side()
   local ok, _, faction = pcall(GetFactionForRace, CharacterCreate.selectedRace)
@@ -258,7 +259,7 @@ local function ShowExtra()
     head:SetText(T.way); headSub:SetText(T.waySub)
     wayPage:Show(); sheetPage:Hide()
     RefreshWay()
-    CharCreateOkayButton:SetText(T.next)
+    CharCreateOkayButton:SetText(ROLEPLAY and T.next or T.create)
   else
     head:SetText(T.sheet); headSub:SetText(T.sheetSub)
     wayPage:Hide(); sheetPage:Show()
@@ -279,42 +280,204 @@ local function Save()
   pcall(SetCVar, CVAR, table.concat(parts, "\t"))
 end
 
+-- ---------------------------------------------------------------- people and class side by side
+-- CoA's own race and class buttons are moved, not copied: their clicks, icons, tooltips and rules stay CoA's.
+-- People on the left (by family, with search and pages), classes on the right, the model in the middle.
+local NEUTRAL_SCENE = "NIGHTELF" -- one scene for every people; a side's banners would contradict the free choice
+local COLS, ROWS, SCALE = 5, 8, 0.6
+local FAMILIES = {
+  { key = "elves", de = "Elfen", en = "Elves", pat = { "elf", "nightborne", "naga" } },
+  { key = "trolls", de = "Trolle", en = "Trolls", pat = { "troll" } },
+  { key = "orcs", de = "Orcs & Oger", en = "Orcs & ogres", pat = { "orc", "ogre", "mag'har", "goblin" } },
+  { key = "dwarves", de = "Zwerge & Gnome", en = "Dwarves & gnomes", pat = { "dwarf", "gnome", "earthen", "dark iron" } },
+  { key = "dead", de = "Untote", en = "Undead", pat = { "undead", "scourge", "skeleton", "forsaken", "forgotten", "lich", "san'layn" } },
+  { key = "beasts", de = "Tiervölker", en = "Beastfolk", pat = { "tauren", "taunka", "worgen", "vulpera", "pandaren", "furbolg",
+    "tuskarr", "murloc", "wolvar", "gnoll", "kobold", "grummle", "hozen", "jinyu", "saurok", "arakkoa", "centaur", "harpy" } },
+  { key = "men", de = "Menschen", en = "Humans", pat = { "human", "kul tiran", "vrykul", "gilnean" } },
+  { key = "draenei", de = "Draenei", en = "Draenei", pat = { "draenei", "broken", "eredar", "lightforged" } },
+}
+
+local function Panel(name, point, x)
+  local f = CreateFrame("Frame", name, CharacterCreate)
+  f:SetSize(350, 590)
+  f:SetPoint(point, CharacterCreate, point, x, -64)
+  f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+    tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
+  f:Hide()
+  local h = FS(f, "GlueFontNormal")
+  h:SetPoint("TOP", 0, -20)
+  f.head = h
+  return f
+end
+local peoplePanel = Panel("FreebornPeoplePanel", "TOPLEFT", 16)
+local classPanel = Panel("FreebornClassPanel", "TOPRIGHT", -16)
+peoplePanel.head:SetText(de and "Volk" or "People")
+classPanel.head:SetText(de and "Klasse" or "Class")
+
+local UI = { family = "all", page = 1, search = "", english = {} }
+
+local function FamilyOf(i)
+  local n = (UI.english[i] or ""):lower()
+  for _, fam in ipairs(FAMILIES) do
+    for _, pat in ipairs(fam.pat) do if n:find(pat, 1, true) then return fam.key end end
+  end
+  return "other"
+end
+
+local tabs, layoutPeople = {}, nil
+local function Tab(key, text, idx)
+  local b = Btn(peoplePanel, text, 104, 0, 0, function() UI.family, UI.page = key, 1; layoutPeople() end)
+  b:SetHeight(22)
+  b:ClearAllPoints()
+  b:SetPoint("TOP", peoplePanel, "TOP", ((idx - 1) % 3 - 1) * 108, -44 - math.floor((idx - 1) / 3) * 24)
+  tabs[key] = b
+  return b
+end
+Tab("all", de and "Alle" or "All", 1)
+for n, fam in ipairs(FAMILIES) do Tab(fam.key, de and fam.de or fam.en, n + 1) end
+Tab("other", de and "Weitere" or "Others", #FAMILIES + 2)
+
+local search = CreateFrame("EditBox", "FreebornPeopleSearch", peoplePanel)
+search:SetSize(170, 22)
+search:SetPoint("BOTTOM", 0, 20)
+search:SetFontObject(GlueEditBoxFont or GlueFontHighlightSmall)
+search:SetAutoFocus(false)
+search:SetTextInsets(6, 6, 3, 3)
+search:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+  tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+search:SetBackdropColor(0, 0, 0, 0.7)
+search:SetScript("OnTextChanged", function(self) UI.search, UI.page = (self:GetText() or ""):lower(), 1; if layoutPeople then layoutPeople() end end)
+search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+local searchLabel = FS(peoplePanel, "GlueFontHighlightSmall", 0.7, 0.7, 0.7)
+searchLabel:SetPoint("BOTTOM", search, "TOP", 0, 2)
+searchLabel:SetText(de and "Suche" or "Search")
+local prevPage = Btn(peoplePanel, "<", 30, -120, 0, function() UI.page = math.max(1, UI.page - 1); layoutPeople() end)
+local nextPage = Btn(peoplePanel, ">", 30, 120, 0, function() UI.page = UI.page + 1; layoutPeople() end)
+for _, b in ipairs({ prevPage, nextPage }) do b:SetHeight(22); b:ClearAllPoints() end
+prevPage:SetPoint("RIGHT", search, "LEFT", -10, 0)
+nextPage:SetPoint("LEFT", search, "RIGHT", 10, 0)
+local pageText = FS(peoplePanel, "GlueFontHighlightSmall", 0.7, 0.7, 0.7)
+pageText:SetPoint("BOTTOM", 0, 6)
+
+local function UnderIcon(button)
+  local t = button.Text
+  if not t then return end
+  t:ClearAllPoints()
+  t:SetPoint("TOP", button, "BOTTOM", 0, -2)
+  t:SetWidth(110)
+  t:SetJustifyH("CENTER")
+  if button.Shadow then button.Shadow:Hide() end
+end
+
+layoutPeople = function()
+  if not CharacterCreate.numRaces then return end
+  UI.english = {}
+  local list = { GetAvailableRaces() }
+  for k = 1, #list, 3 do UI.english[(k + 2) / 3] = list[k + 1] or list[k] or "" end
+  local shown, used = {}, {}
+  for i = 1, CharacterCreate.numRaces do
+    local b = _G["CharCreateRaceButton" .. i]
+    if b and not b.coaUserHidden then
+      used[FamilyOf(i)] = true
+      local name = (b.Text and b.Text:GetText() or ""):lower()
+      local fits = (UI.family == "all" or FamilyOf(i) == UI.family) and (UI.search == "" or name:find(UI.search, 1, true))
+      if fits then shown[#shown + 1] = b else b:Hide() end
+    end
+  end
+  for key, t in pairs(tabs) do
+    t:SetShown(key == "all" or used[key])
+    Mark(t, key == UI.family)
+  end
+  local per = COLS * ROWS
+  local pages = math.max(1, math.ceil(#shown / per))
+  UI.page = math.min(UI.page, pages)
+  for n, b in ipairs(shown) do
+    local k = n - 1 - (UI.page - 1) * per
+    if k < 0 or k >= per then
+      b:Hide()
+    else
+      b:SetParent(peoplePanel)
+      b:SetScale(SCALE)
+      b:ClearAllPoints()
+      local col, row = k % COLS, math.floor(k / COLS)
+      b:SetPoint("TOP", peoplePanel, "TOP", ((col - (COLS - 1) / 2) * 64) / SCALE, (-124 - row * 54) / SCALE)
+      UnderIcon(b)
+      b:Show()
+    end
+  end
+  prevPage:SetShown(UI.page > 1)
+  nextPage:SetShown(UI.page < pages)
+  pageText:SetText(pages > 1 and ((de and "Seite " or "Page ") .. UI.page .. "/" .. pages) or "")
+end
+
+local function LayoutClasses()
+  local pool = CharacterCreate.classButtonPool
+  if not pool or CharacterCreate.classGuideActive then return end
+  local list = {}
+  for b in pool:EnumerateActive() do list[#list + 1] = b end
+  table.sort(list, function(a, b) return (a.layoutIndex or 0) < (b.layoutIndex or 0) end)
+  for n, b in ipairs(list) do
+    local k = n - 1
+    b:SetParent(classPanel)
+    b:SetScale(SCALE)
+    b:ClearAllPoints()
+    b:SetPoint("TOP", classPanel, "TOP", (((k % 3) - 1) * 104) / SCALE, (-56 - math.floor(k / 3) * 66) / SCALE)
+    UnderIcon(b)
+    b:Show()
+  end
+  if CharCreateSwapClassesButton then
+    CharCreateSwapClassesButton:SetParent(classPanel)
+    CharCreateSwapClassesButton:ClearAllPoints()
+    CharCreateSwapClassesButton:SetPoint("BOTTOM", classPanel, "BOTTOM", 0, 20)
+  end
+end
+
+local function Wrap(name, after)
+  local orig = _G[name]
+  if type(orig) ~= "function" then return end
+  _G[name] = function(...)
+    local r = { orig(...) }
+    pcall(after)
+    return unpack(r)
+  end
+end
+Wrap("CharacterCreate_LayoutRaceButtons", function() layoutPeople() end)
+Wrap("CharacterCreate_ShowCoAClasses", LayoutClasses)
+Wrap("CharacterCreate_ShowRegularClasses", LayoutClasses)
+
+local origBackground = SetBackgroundModel
+function SetBackgroundModel(frame, scene, ...)
+  if frame == CharacterCreate and NEUTRAL_SCENE then scene = NEUTRAL_SCENE end
+  return origBackground(frame, scene, ...)
+end
+
 -- ---------------------------------------------------------------- the steps
 local function Plain() return not CharacterCreate.classGuideActive and not PAID_SERVICE_TYPE end
 
 local origLoad = CharacterCreate_LoadStep
 function CharacterCreate_LoadStep(...)
   origLoad(...)
-  if FB.extra > 0 then ShowExtra(); return end
+  if FB.extra > 0 then peoplePanel:Hide(); classPanel:Hide(); ShowExtra(); return end
   panel:Hide()
-  if CharacterCreateFrame.state ~= Enum.CharCreateSteps.ClassRace or not Plain() then return end
-  for _, f in ipairs({ CustomizationLogoAlliance, CustomizationTextAlliance, CustomizationLogoHorde, CustomizationTextHorde }) do
+  local here = CharacterCreateFrame.state == Enum.CharCreateSteps.ClassRace and Plain()
+  peoplePanel:SetShown(here)
+  classPanel:SetShown(here)
+  if not here then return end
+  -- CoA's own frames keep only what we do not move: banners, side logos and headings go
+  for _, f in ipairs({ CustomizationLogoAlliance, CustomizationTextAlliance, CustomizationLogoHorde, CustomizationTextHorde,
+                       CharCreateCustomizationFrameBanner }) do
     if f then f:Hide() end
   end
   CharacterCreateFrame.StepName:Show()
   CharacterCreateFrame.StepSubText:Show()
-  if FB.sub == "race" then
-    CharCreateClassFrame:Hide()
-    CharCreateSwapClassesButton:Hide()
-    CharacterCreateFrame.StepName:SetText(T.people)
-    CharacterCreateFrame.StepSubText:SetText(T.peopleSub)
-    CharCreateOkayButton:SetText(T.next)
-  else
-    CharCreateRaceFrame:Hide()
-    CharacterCreateFrame.StepName:SetText(T.calling)
-    local race = GetNameForRace and GetNameForRace() or ""
-    CharacterCreateFrame.StepSubText:SetText(race or "")
-  end
+  CharacterCreateFrame.StepName:SetText(T.people)
+  CharacterCreateFrame.StepSubText:SetText(T.peopleSub)
+  pcall(layoutPeople)
+  pcall(LayoutClasses)
 end
 
 local origForward = CharacterCreate_Forward
 function CharacterCreate_Forward(...)
-  if Plain() and CharacterCreateFrame.state == Enum.CharCreateSteps.ClassRace and FB.sub == "race" then
-    PlaySound("gsCharacterSelectionCreateNew")
-    FB.sub = "class"
-    CharacterCreate_LoadStep()
-    return
-  end
   if Plain() and FB.extra == 0 and CharacterCreateFrame.state ~= Enum.CharCreateSteps.ClassRace
      and not CharacterCreateNavigationFrame:GetNextIndex() then
     PlaySound("gsCharacterSelectionCreateNew")
@@ -325,6 +488,15 @@ function CharacterCreate_Forward(...)
   if FB.extra == 1 then
     if not FB.way then desc:SetText(T.needWay); return end
     PlaySound("gsCharacterSelectionCreateNew")
+    -- the sheet lives in AFK Roleplay (mod-ollama-chat); without it the way step is the last
+    if not ROLEPLAY then
+      FB.smart = false
+      Save()
+      FB.extra = 0
+      panel:Hide()
+      CharacterCreate_Finish()
+      return
+    end
     FB.extra = 2
     ShowExtra()
     return
@@ -347,17 +519,11 @@ function CharacterCreate_Back(...)
     if FB.extra == 0 then panel:Hide(); CharacterCreate_LoadStep() else ShowExtra() end
     return
   end
-  if Plain() and CharacterCreateFrame.state == Enum.CharCreateSteps.ClassRace and FB.sub == "class" then
-    PlaySound("gsCharacterCreationCancel")
-    FB.sub = "race"
-    CharacterCreate_LoadStep()
-    return
-  end
   return origBack(...)
 end
 
 CharacterCreate:HookScript("OnShow", function()
-  FB.sub, FB.extra, FB.way, FB.start, FB.zone, FB.smart = "race", 0, nil, "normal", nil, true
+  FB.extra, FB.way, FB.start, FB.zone, FB.smart = 0, nil, "normal", nil, true
   for _, e in pairs(boxes) do e:SetText("") end
   panel:Hide()
   if CharacterCreateFrame.state == Enum.CharCreateSteps.ClassRace then pcall(CharacterCreate_LoadStep) end
