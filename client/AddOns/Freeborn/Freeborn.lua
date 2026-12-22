@@ -29,6 +29,9 @@ local function Remember(way)
   FreebornDB.context = CONTEXT[way]
 end
 
+-- the race's intro flight would keep the camera where the character no longer stands
+local function NoIntro() if InCinematic and InCinematic() then pcall(StopCinematic) end end
+
 local chosen = { way = nil, start = "normal", zone = nil }
 local racesForAll, raceSide = true, "A"
 
@@ -130,6 +133,7 @@ startButtons.outcast = Button("Hardcore start", 160, 90, -168, function() chosen
 
 confirm = Button("Begin", 180, 0, -360, function()
   local way = chosen.way == "free" and (chosen.start == "outcast" and "outcast" or "free") or chosen.way
+  NoIntro()
   SendChatMessage(".freeborn claim " .. way .. (chosen.zone and (" " .. chosen.zone) or ""), "SAY")
   Remember(way)
   f:Hide()
@@ -177,6 +181,7 @@ end
 
 
 local function Consume(rec)
+  NoIntro()
   pcall(SetCVar, CVAR, "")
   Remember(rec.way)
   SendChatMessage(".freeborn claim " .. rec.way .. (rec.zone > 0 and (" " .. rec.zone) or ""), "SAY")

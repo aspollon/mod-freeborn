@@ -168,6 +168,8 @@ namespace
                 state->needSave = true;
             }
             rm.SetVisible(f);
+            // at war only with those who hate you: the game's race-based war flags would close every other door
+            rm.SetAtWar(f->reputationListID, rm.GetReputation(f) < -3000);
         }
         rm.SendStates();
     }
