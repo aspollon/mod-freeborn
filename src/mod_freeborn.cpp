@@ -113,6 +113,10 @@ namespace
     bool IsPeoples(FactionEntry const* f)
     {
         static std::unordered_set<uint32> const heads = { 469, 67, 891, 892, 1037, 1052 };
+        // the battleground armies hang under no side in the DBC, yet start at Hated with the other side's races
+        static std::unordered_set<uint32> const armies = { 729, 730, 509, 510, 889, 890 };
+        if (f && armies.count(f->ID))
+            return true;
         for (int depth = 0; f && depth < 3; ++depth)
         {
             if (heads.count(f->team))
