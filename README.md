@@ -25,6 +25,8 @@ faction and its careful specification goes to Kalibros (Esteria, `docs/design/Fr
 - `patches/core-freeborn.patch` on the core: keeps the chosen side and the Freeborn state per character, makes
   side-wide race masks (quests, items) follow the side, lets a Freeborn take both sides' content and standing, and keeps
   the faction a character wears through every reset.
+- `patches/playerbots-any-side.patch` (mod-playerbots): with `Freeborn.BotsAnySide`, new random bots of any race on
+  either side; bots judge enemies by the faction one wears, not by race.
 - The world SQL (two faction templates, 9910 and 9911) and the character SQL (`character_freeborn`).
 - The client: the two rows in `DBFilesClient\FactionTemplate.dbc`, `client/glue/FreebornCreate.lua` in the login
   screen (listed in `GlueXML.toc` after `CharacterCreate.xml`) and the `Freeborn` add-on.
@@ -53,4 +55,4 @@ A later CoA64 client will send the choice with the creation itself, so the chara
 
 - Sending the choice with the creation itself (needs the CoA64 client); until then the character enters the world at
   its race's place and is moved to the chosen start at once.
-- Playerbots taking ways of their own, the wilderness camp start, learning languages, prices and greetings by standing.
+- Freeborn bots, the wilderness camp start, learning languages, prices and greetings by standing.

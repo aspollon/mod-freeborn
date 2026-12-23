@@ -1,0 +1,63 @@
+diff --git a/src/Bot/Factory/RandomPlayerbotFactory.cpp b/src/Bot/Factory/RandomPlayerbotFactory.cpp
+index 0013bb4d..771f0b39 100644
+--- a/src/Bot/Factory/RandomPlayerbotFactory.cpp
++++ b/src/Bot/Factory/RandomPlayerbotFactory.cpp
+@@ -14,6 +14,7 @@
+ #include "CoaReborn.h"
+ #include "CoaWildcard.h"
+ #include "ObjectAccessor.h"
++#include "Config.h"
+ #include "Player.h"
+ #include "DatabaseEnv.h"
+ #include "Log.h"
+@@ -75,6 +76,8 @@ Player* RandomPlayerbotFactory::CreateRandomBot(WorldSession* session, uint8 cls
+ 
+     const bool alliance = static_cast<bool>(urand(0, 1));
+ 
++    // mod-freeborn: any race may stand on either side; the side is drawn first, so the ratio holds
++    bool const anySide = sConfigMgr->GetOption<bool>("Freeborn.BotsAnySide", false, false);
+     std::vector<uint8> raceOptions;
+     for (uint8 race = RACE_HUMAN; race < sRaceMgr->GetMaxRaces(); ++race)
+     {
+@@ -91,7 +94,7 @@ Player* RandomPlayerbotFactory::CreateRandomBot(WorldSession* session, uint8 cls
+ 
+         // Try to get 50/50 faction distribution for random bot population balance.
+         // Without this check, races from the faction with more class options would dominate.
+-        if (alliance == IsAlliance(race) && CoaBotRace::ClassAllowed(CoaBotRaces::Get(race), cls))
++        if ((anySide || alliance == IsAlliance(race)) && CoaBotRace::ClassAllowed(CoaBotRaces::Get(race), cls))
+         {
+             if (IsValidRaceClassCombination(race, cls, sWorld->getIntConfig(CONFIG_EXPANSION)))
+                 raceOptions.push_back(race);
+@@ -236,6 +239,11 @@ Player* RandomPlayerbotFactory::CreateRandomBot(WorldSession* session, uint8 cls
+     player->setCinematic(2);
+     player->SetAtLoginFlag(AT_LOGIN_NONE);
+ 
++    // the way mod-freeborn reads at load: 1 = Alliance, 2 = Horde
++    if (anySide && IsAlliance(race) != alliance)
++        CharacterDatabase.Execute("REPLACE INTO `character_freeborn` (`guid`, `way`, `chosen_at`) VALUES ({}, {}, UNIX_TIMESTAMP())",
++                                  player->GetGUID().GetCounter(), alliance ? 1 : 2);
++
+     if (cls == CLASS_DEATH_KNIGHT)
+     {
+         player->learnSpell(50977, false);
+diff --git a/src/Bot/PlayerbotAI.cpp b/src/Bot/PlayerbotAI.cpp
+index 2e3f49a2..742b213b 100644
+--- a/src/Bot/PlayerbotAI.cpp
++++ b/src/Bot/PlayerbotAI.cpp
+@@ -5956,7 +5956,15 @@ uint32 PlayerbotAI::AutoScaleActivity(uint32 mod)
+     return static_cast<uint32>(mod * (1 - lagProgress));
+ }
+ 
+-bool PlayerbotAI::IsOpposing(Player* player) { return IsOpposing(player->getRace(), bot->getRace()); }
++// By the faction each wears, not by race: an Alliance tauren is no Horde, and a Freeborn opposes no one.
++bool PlayerbotAI::IsOpposing(Player* player)
++{
++    FactionTemplateEntry const* mine = bot->GetFactionTemplateEntry();
++    FactionTemplateEntry const* theirs = player->GetFactionTemplateEntry();
++    if (!mine || !theirs)
++        return IsOpposing(player->getRace(), bot->getRace());
++    return mine->IsHostileTo(*theirs);
++}
+ 
+ bool PlayerbotAI::IsOpposing(uint8 race1, uint8 race2)
+ {

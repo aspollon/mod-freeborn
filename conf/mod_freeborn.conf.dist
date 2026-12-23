@@ -60,3 +60,12 @@ Freeborn.OutcastStanding = -3500
 #        Default:     30
 #
 Freeborn.ClaimMinutes = 30
+
+#
+#    Freeborn.BotsAnySide
+#        Description: New random bots may be of any race on either side, custom races included (needs the module's
+#                     mod-playerbots patch). Bots made before keep their side; races that crash a client are left out
+#                     with mod-playerbots' own race filter (AiPlayerbot.BotRace.<id>).
+#        Default:     1
+#
+Freeborn.BotsAnySide = 1

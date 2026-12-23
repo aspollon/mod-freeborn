@@ -6,6 +6,12 @@
    "target": "core",
    "file": "patches/core-freeborn.patch",
    "why": "Every character keeps the side it chose and whether it is Freeborn. Quests, items and conditions meant for a side follow that choice instead of the race, a Freeborn takes both sides' content and standing, and the faction a character wears survives every reset."
+  },
+  {
+   "name": "Bots of any people on either side",
+   "target": "mod-playerbots",
+   "file": "patches/playerbots-any-side.patch",
+   "why": "With Freeborn.BotsAnySide, new random bots may be of any race on either side, custom races included. Bots judge who opposes them by the faction one wears, not by race: an Alliance tauren is no enemy of the Alliance, and a Freeborn is no enemy of anyone."
   }
  ],
  "settings": [
