@@ -17,7 +17,7 @@ local T = de and {
   hText = "Du schließt dich der Horde an. Orgrimmar, Donnerfels, Unterstadt und Silbermond sind deine Heimat, die Allianz ist dein Feind.",
   fText = "Du gehörst niemandem. Deine Heimat kennt dich, alle anderen Völker begegnen dir als Fremdem. Was du tust, entscheidet, wer dich willkommen heißt.",
   warn = "Verstoßen: Jedes Volk ist dir feindlich, Wachen greifen dich an, und außerhalb von Zufluchtsorten bist du immer für PvP markiert. Nur deine Taten gewinnen Vertrauen zurück.",
-  start = "Wo beginnst du?", own = "Startgebiet deines Volkes",
+  start = "Wo beginnst du?", own = "Volksstandard (vom Server festgelegt)",
   smart = "SmartGen: Die KI schreibt deinen Bogen beim ersten Betreten der Welt",
   smartNote = "Was du selbst einträgst, bleibt. Leere Felder füllt die KI. Gefällt dir ihr Vorschlag nicht, klickst du im Spiel noch einmal auf SmartGen.",
   TI = "Titel", AG = "Alter", HO = "Herkunft", PE = "Wesen", HI = "Geschichte",
@@ -35,7 +35,7 @@ local T = de and {
   hText = "Join the Horde. Orgrimmar, Thunder Bluff, the Undercity and Silvermoon are your home; the Alliance is your enemy.",
   fText = "Belong to no one. Your homeland knows you, every other people meets you as a stranger. What you do decides who welcomes you.",
   warn = "Cast out: every people is hostile, guards attack on sight, and outside sanctuaries you are always open to PvP. Only your deeds can win trust back.",
-  start = "Where do you begin?", own = "Your own people's starting area",
+  start = "Where do you begin?", own = "People's default (set by the server)",
   smart = "SmartGen: the AI writes your sheet when you first enter the world",
   smartNote = "What you write yourself stays; the AI fills the empty fields. Don't like its draft? Click SmartGen again in the game.",
   TI = "Title", AG = "Age", HO = "Home", PE = "Manner", HI = "History",
@@ -217,11 +217,16 @@ local function RefreshWay()
   end
   if free and FB.start == "outcast" then warn:Show() else warn:Hide() end
   local ownOk = FB.way == "free" or not FB.way or OwnZoneSide() == (FB.way == "alliance" and "A" or "H")
+  local race = CharacterCreate.selectedRace
+  local stock = false   -- a stock race's own area is in the list; a custom race starts where the server leans it
+  for _, e in ipairs(START) do if e.race == race then stock = true end end
+  if FB.zoneRace ~= race then FB.zone, FB.zoneRace = nil, race end
   if FB.zone then
     local ok = false
     for _, e in ipairs(START) do if e.race == FB.zone and Allowed(e) then ok = true end end
     if not ok then FB.zone = nil end
   end
+  if stock and ownOk and not FB.zone then FB.zone = race end
   for _, zb in ipairs(zoneButtons) do zb:Hide() end
   local i = 0
   local function place(entry, text)
@@ -235,8 +240,8 @@ local function RefreshWay()
     zb:Show()
   end
   if FB.way then
-    if ownOk then place(nil, T.own) end
-    for _, e in ipairs(START) do if Allowed(e) and e.race ~= CharacterCreate.selectedRace then place(e.race, e.name) end end
+    if ownOk and not stock then place(nil, T.own) end
+    for _, e in ipairs(START) do if Allowed(e) then place(e.race, e.name) end end
     if not ownOk and not FB.zone then
       for _, e in ipairs(START) do if Allowed(e) then FB.zone = e.race; break end end
       for _, zb in ipairs(zoneButtons) do Mark(zb, zb.entry == FB.zone) end
@@ -292,7 +297,7 @@ local function Save()
   if not Bridge() then return end
   local way = FB.way == "free" and (FB.start == "outcast" and "outcast" or "free") or FB.way
   local name = CharacterCreateNameEdit and CharacterCreateNameEdit:GetText() or ""
-  local parts = { "1", Clean(name), way, tostring(FB.zone or 0), FB.smart and "1" or "0" }
+  local parts = { "1", Clean(name), way, tostring((FB.zone ~= CharacterCreate.selectedRace and FB.zone) or 0), FB.smart and "1" or "0" }
   for _, code in ipairs({ "TI", "AG", "HO", "PE", "HI" }) do parts[#parts + 1] = Clean(boxes[code]:GetText()) end
   local record = table.concat(parts, "\t")
   if NewCharacterSetupUtil and NewCharacterSetupUtil.SetPendingKeyValue then
@@ -535,7 +540,7 @@ for _, name in ipairs({ "CharCreateBackButton", "CharCreateBackButtonTopNavi" })
 end
 
 CharacterCreate:HookScript("OnShow", function()
-  FB.extra, FB.way, FB.start, FB.zone, FB.smart = 0, nil, "normal", nil, true
+  FB.extra, FB.way, FB.start, FB.zone, FB.zoneRace, FB.smart = 0, nil, "normal", nil, nil, true
   for _, e in pairs(boxes) do e:SetText("") end
   panel:Hide()
   if CharacterCreateFrame.state == Enum.CharCreateSteps.ClassRace then pcall(CharacterCreate_LoadStep) end
