@@ -357,7 +357,11 @@ public:
         Chosen chosen{};
         {
             std::lock_guard<std::mutex> lock(g_chosenLock);
-            auto it = g_chosen.find({ p->GetSession()->GetAccountId(), Lower(p->GetName()) });
+            // the creation screen's name box holds the first name; CoA adds the surname to the character's name
+            std::string const full = Lower(p->GetName());
+            auto it = g_chosen.find({ p->GetSession()->GetAccountId(), full });
+            if (it == g_chosen.end())
+                it = g_chosen.find({ p->GetSession()->GetAccountId(), full.substr(0, full.find(' ')) });
             if (it == g_chosen.end())
                 return;
             chosen = it->second;

@@ -628,8 +628,10 @@ local function SideText(item)
   if not icon or CharacterSelect.viewingInactiveList then return end
   local label = item.Overlay.FreebornSide
   if not label then
-    label = item.Overlay:CreateFontString(nil, "OVERLAY", "GlueFontNormal")
-    label:SetPoint("CENTER", icon, "CENTER", 0, 0)
+    -- small, bottom right of the card, on the location's line: the crest's corner holds the mail icon
+    label = item.Overlay:CreateFontString(nil, "OVERLAY", "GlueFontNormalSmall")
+    label:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", -22, 18)
+    label:SetJustifyH("RIGHT")
     item.Overlay.FreebornSide = label
   end
   local atlas = icon:IsShown() and icon.freebornAtlas or nil

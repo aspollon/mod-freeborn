@@ -196,7 +196,7 @@ local function Consume(rec, claimed)
   end
 end
 
-local entered, welcomeLater = false, false
+local entered, welcomeLater, chooseLater = false, false, nil
 local function Welcome()
   FreebornDB = FreebornDB or {}
   if FreebornDB.welcomed then return end
@@ -209,8 +209,16 @@ ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:SetScript("OnEvent", function(_, event, prefix, msg, channel)
   if event == "PLAYER_ENTERING_WORLD" then
-    entered = true
-    if welcomeLater then welcomeLater = false; Welcome() end
+    -- a few seconds more: a move ordered while the loading screen still stands keeps it standing
+    local waited = 0
+    ev:SetScript("OnUpdate", function(self, elapsed)
+      waited = waited + elapsed
+      if waited < 3 then return end
+      self:SetScript("OnUpdate", nil)
+      entered = true
+      if welcomeLater then welcomeLater = false; Welcome() end
+      if chooseLater then local f2 = chooseLater; chooseLater = nil; f2() end
+    end)
     -- the server's own question may come before the interface is up: ask again once it is
     if not f.asked then f.asked = true; SendChatMessage(".freeborn ask", "SAY") end
     return
@@ -219,8 +227,9 @@ ev:SetScript("OnEvent", function(_, event, prefix, msg, channel)
   local cmd, a, b = strsplit("\t", msg or "")
   if cmd == "CHOOSE" then
     racesForAll, raceSide = a == "1", b or "A"
-    local rec = Pending()
-    if rec then Consume(rec) else Open() end
+    -- the question comes during the loading screen; a claim may move the character, which must wait for the world
+    local function Answer() local rec = Pending(); if rec then Consume(rec) else Open() end end
+    if entered then Answer() else chooseLater = Answer end
   elseif cmd == "WELCOME" then
     -- the whisper comes during the loading screen: take the sheet once the world is shown
     if entered then Welcome() else welcomeLater = true end
