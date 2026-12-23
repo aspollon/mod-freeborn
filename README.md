@@ -10,7 +10,7 @@ ways:
 | --- | --- | --- | --- |
 | Alliance | any race | as an Alliance native, home people at least Friendly | at war with the Horde |
 | Horde | any race | as a Horde native, home people at least Friendly | at war with the Alliance |
-| Freeborn | any race | home people Friendly, every other people Neutral | at war with no one |
+| Freeborn | any race | home people Honored, every other people Friendly | at war with no one |
 | Freeborn, cast out (hardcore) | any race | every people Hostile: guards attack on sight | open to a fight outside sanctuaries |
 
 How the peoples treat a character follows its standing with them, the way the game already keeps a Horde player out
