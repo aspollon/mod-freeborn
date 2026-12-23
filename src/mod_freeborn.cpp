@@ -25,6 +25,7 @@
 
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 using namespace Acore::ChatCommands;
 
@@ -119,7 +120,8 @@ namespace
         static std::unordered_set<uint32> const heads = { 469, 67, 891, 892, 1037, 1052 };
         // these hang under no side in the DBC, yet start at Hated with the other side's races
         static std::unordered_set<uint32> const armies = { 729, 730, 509, 510, 889, 890,
-                                                           946, 947, 941, 978 };   // and the Outland holds: Honor Hold, Thrallmar, Mag'har, Kurenai
+                                                           946, 947, 941, 978,     // the Outland holds
+                                                           471, 922, 1600 };       // Wildhammer, Tranquillien, Stromgarde
         if (f && armies.count(f->ID))
             return true;
         for (int depth = 0; f && depth < 3; ++depth)
@@ -129,6 +131,14 @@ namespace
             f = f->team ? sFactionStore.LookupEntry(f->team) : nullptr;
         }
         return false;
+    }
+
+    // Factions that favour certain races without being a people (Aldor and Scryers, Kirin Tor, Wintersaber
+    // Trainers): one who walks another way starts neutral with them, not with the race's head start or grudge.
+    bool IsRaceLeaning(FactionEntry const* f)
+    {
+        static std::unordered_set<uint32> const leaning = { 932, 934, 1090, 589 };
+        return f && leaning.count(f->ID);
     }
 
     // The people a race starts best with is its home (Stormwind for a human, Thunder Bluff for a tauren); this finds
@@ -192,16 +202,29 @@ namespace
         TeamId const raceTeam = Player::TeamIdForRace(p->getRace(true));
         uint32 const sideMask = way == WAY_ALLIANCE ? RaceMaskOfSide(TEAM_ALLIANCE) : RaceMaskOfSide(TEAM_HORDE);
         uint32 set = 0;
+        std::unordered_set<uint32> done;
         ShowPeoples(p);   // first: the game refuses to make peace with a faction it keeps hidden
-        for (FactionEntry const* f : sFactionStore)
+        // the game's own factions first: where a later one shares their reputation row, theirs is the standing shown
+        std::vector<FactionEntry const*> order(sFactionStore.begin(), sFactionStore.end());
+        std::stable_partition(order.begin(), order.end(), [](FactionEntry const* f) { return f->ID < 1300; });
+        for (FactionEntry const* f : order)
         {
-            if (!f->CanHaveReputation() || !IsPeoples(f) || !rm.GetState(f))
+            bool const leaning = IsRaceLeaning(f);
+            if (!f->CanHaveReputation() || !(IsPeoples(f) || leaning) || !rm.GetState(f))
                 continue;
+            // a later entry on the same reputation row (CoA's own factions) would overwrite the first: Frostwolf kept 0
+            if (!done.insert(f->reputationListID).second)
+            {
+                LOG_INFO("module", "Freeborn: faction {} ({}) shares reputation row {} with an earlier one; left alone.",
+                         f->ID, f->name[0], f->reputationListID);
+                continue;
+            }
             int32 standing;
             switch (way)
             {
                 case WAY_FREEBORN:
-                    standing = g_cfg.othersStanding;   // a Freeborn belongs to no people, its own race's included
+                    // a Freeborn belongs to no people, its own race's included
+                    standing = leaning ? 0 : g_cfg.othersStanding;
                     break;
                 case WAY_OUTCAST:
                     standing = g_cfg.outcastStanding;
