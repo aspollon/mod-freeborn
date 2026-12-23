@@ -292,6 +292,7 @@ namespace
     }
 
     // The new character starts where its way leads, saved before its first login: no teleport after it.
+    // No race intro: its camera flies over the race's home, and the client's loading screen waits for it.
     void PlaceAtStart(Player* p, uint8 zoneRace)
     {
         PlayerInfo const* info = sObjectMgr->GetPlayerInfo(zoneRace, p->getClass());
@@ -301,7 +302,7 @@ namespace
             return;
         uint32 const guid = p->GetGUID().GetCounter();
         CharacterDatabase.DirectExecute("UPDATE `characters` SET `map` = {}, `zone` = {}, `position_x` = {}, `position_y` = {}, "
-            "`position_z` = {}, `orientation` = {} WHERE `guid` = {}", info->mapId, info->areaId, info->positionX,
+            "`position_z` = {}, `orientation` = {}, `cinematic` = 1 WHERE `guid` = {}", info->mapId, info->areaId, info->positionX,
             info->positionY, info->positionZ, info->orientation, guid);
         CharacterDatabase.DirectExecute("REPLACE INTO `character_homebind` (`guid`, `mapId`, `zoneId`, `posX`, `posY`, `posZ`) "
             "VALUES ({}, {}, {}, {}, {}, {})", guid, info->mapId, info->areaId, info->positionX, info->positionY, info->positionZ);
