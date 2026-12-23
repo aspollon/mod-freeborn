@@ -340,7 +340,13 @@ class FreebornPlayer : public PlayerScript
 public:
     FreebornPlayer() : PlayerScript("FreebornPlayer", {
         PLAYERHOOK_ON_LOAD_FROM_DB, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_UPDATE_ZONE, PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD,
-        PLAYERHOOK_ON_CREATE, PLAYERHOOK_ON_FIRST_LOGIN }) { }
+        PLAYERHOOK_ON_CREATE, PLAYERHOOK_ON_FIRST_LOGIN, PLAYERHOOK_ON_DELETE }) { }
+
+    // a deleted character takes its way with it
+    void OnPlayerDelete(ObjectGuid guid, uint32 /*accountId*/) override
+    {
+        CharacterDatabase.Execute("DELETE FROM `character_freeborn` WHERE `guid` = {}", guid.GetCounter());
+    }
 
     // the way chosen on the creation screen, if it came: kept for the new character and its start placed there
     void OnPlayerCreate(Player* p) override
