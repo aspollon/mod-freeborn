@@ -306,7 +306,7 @@ end
 -- CoA's own race and class buttons are moved, not copied: clicks, tooltips, rules and hidden races stay CoA's.
 -- Every people is one icon in one grid (the name shows on hover and above the grid); a people CoA keeps twice,
 -- once per side, is shown once, because the way chosen later decides the side.
-local NEUTRAL_SCENE = "HUMAN" -- one scene for every people; the human one is the most neutral of the given ones
+local NEUTRAL_SCENE = "HUMAN" -- one scene for every people, in creation and character select alike: a glimpse of a medieval town
 local COLS, CELL, ICON_SCALE, CLASS_SCALE = 9, 50, 0.64, 0.52
 
 local function Panel(name, point, x, w, h)
@@ -455,7 +455,7 @@ Wrap("CharacterRace_OnClick", PeopleName)
 
 local origBackground = SetBackgroundModel
 function SetBackgroundModel(frame, scene, ...)
-  if frame == CharacterCreate and NEUTRAL_SCENE then scene = NEUTRAL_SCENE end
+  if (frame == CharacterCreate or frame == CharacterSelect) and NEUTRAL_SCENE then scene = NEUTRAL_SCENE end
   return origBackground(frame, scene, ...)
 end
 
