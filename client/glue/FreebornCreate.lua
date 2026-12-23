@@ -210,13 +210,14 @@ smartNote:SetPoint("TOP", 0, -36)
 smartNote:SetWidth(320)
 smartNote:SetText(LIVE and T.smartLive .. "." or T.smart .. ". " .. T.smartNote)
 do
-  local y = -110
-  for _, f in ipairs({ { "TI", 80, 1 }, { "AG", 40, 1 }, { "HO", 80, 1 }, { "PE", 300, 3 }, { "HI", 600, 6 } }) do
+  local y = -84
+  -- a narrow font at a size whose line fits the box: the written sheet (up to 600 letters of history) stays inside
+  for _, f in ipairs({ { "TI", 80, 1 }, { "AG", 40, 1 }, { "HO", 80, 1 }, { "PE", 300, 5 }, { "HI", 600, 12 } }) do
     local code, max, lines = f[1], f[2], f[3]
     local label = FS(sheetPage, "GlueFontNormalSmall")
     label:SetPoint("TOPLEFT", 6, y)
     label:SetText(T[code])
-    local h = 12 + 14 * lines
+    local h = 12 + 15 * lines
     local box = Field(sheetPage, 320, h)
     box:SetPoint("TOPLEFT", 0, y - 16)
     local e = CreateFrame("EditBox", "FreebornCreateSheet" .. code, box)
@@ -224,6 +225,7 @@ do
     e:SetPoint("TOPRIGHT", -8, -6)
     e:SetHeight(h - 12)
     e:SetFontObject(GlueEditBoxFont or GlueFontHighlightSmall)
+    e:SetFont("Fonts\\ARIALN.TTF", 13)
     e:SetMultiLine(lines > 1)
     e:SetAutoFocus(false)
     e:SetMaxLetters(max)
@@ -232,7 +234,7 @@ do
     box:EnableMouse(true)
     box:SetScript("OnMouseDown", function() e:SetFocus() end)
     boxes[code] = e
-    y = y - 16 - h - 10
+    y = y - 16 - h - 8
   end
 end
 
