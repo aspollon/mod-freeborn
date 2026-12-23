@@ -13,6 +13,10 @@ ways:
 | Freeborn | any race | every people Friendly, its own race's included | at war with no one |
 | Freeborn, cast out (hardcore) | any race | every people Hostile: guards attack on sight | open to a fight outside sanctuaries |
 
+![Your way on the creation screen](docs/screenshots/02-your-way.jpg)
+
+Screenshots of a full run, from the creation screen to the first saga quest: [docs/2026-12-23-first-full-run.md](docs/2026-12-23-first-full-run.md).
+
 How the peoples treat a character follows its standing with them, the way the game already keeps a Horde player out
 of Stormwind. A Freeborn earns both sides' standing and may take both sides' quests; an Alliance tauren takes the
 Alliance's quests and items. Any starting area of the chosen side can be picked (every one for a Freeborn).
