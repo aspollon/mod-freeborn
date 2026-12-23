@@ -63,13 +63,22 @@ local CVAR = "freebornChoice"
 
 local FB = { extra = 0, way = nil, start = "normal", zone = nil, smart = true, bridge = nil }
 
+-- CoA's selectedRace is the button's place in the list, not the race: the race id is the button's own or its name's
+local function RaceID()
+  local i = CharacterCreate.selectedRace or 0
+  local b = _G["CharCreateRaceButton" .. i]
+  local name = b and b.Text and b.Text:GetText()
+  local ids = name and CHAR_CREATE_RACE_IDS and CHAR_CREATE_RACE_IDS[name]
+  return (b and b.bonusRaceID) or (ids and ids[1]) or i
+end
+
 local function Side()
   local ok, _, faction = pcall(GetFactionForRace, CharacterCreate.selectedRace)
   return (ok and faction == "Horde") and "H" or "A"
 end
 
 local function OwnZoneSide()
-  for _, e in ipairs(START) do if e.race == CharacterCreate.selectedRace then return e.side end end
+  for _, e in ipairs(START) do if e.race == RaceID() then return e.side end end
   return Side()
 end
 
@@ -187,7 +196,7 @@ local function AskSheet()
   local p = CreatePacket(GLUE_CMSG)
   p:PutString("OC"); p:PutString("gen")
   p:PutString(CharacterCreateNameEdit and CharacterCreateNameEdit:GetText() or "")
-  p:PutUInt8(CharacterCreate.selectedRace or 0); p:PutUInt8(CharacterCreate.selectedClass or 0); p:PutUInt8(sex == 3 and 1 or 0)
+  p:PutUInt8(RaceID()); p:PutUInt8(CharacterCreate.selectedClass or 0); p:PutUInt8(sex == 3 and 1 or 0)
   p:PutString(WAY_CONTEXT[way] or "")
   p:Send()
   smartBox:Disable()
@@ -253,7 +262,7 @@ local function RefreshWay()
   end
   if free and FB.start == "outcast" then warn:Show() else warn:Hide() end
   local ownOk = FB.way == "free" or not FB.way or OwnZoneSide() == (FB.way == "alliance" and "A" or "H")
-  local race = CharacterCreate.selectedRace
+  local race = RaceID()
   local stock = false   -- a stock race's own area is in the list; a custom race starts where the server leans it
   for _, e in ipairs(START) do if e.race == race then stock = true end end
   if FB.zoneRace ~= race then FB.zone, FB.zoneRace = nil, race end
@@ -338,14 +347,14 @@ local function Save()
   if not Bridge() then return end
   local way = FB.way == "free" and (FB.start == "outcast" and "outcast" or "free") or FB.way
   local name = CharacterCreateNameEdit and CharacterCreateNameEdit:GetText() or ""
-  local parts = { "1", Clean(name), way, tostring((FB.zone ~= CharacterCreate.selectedRace and FB.zone) or 0), FB.smart and "1" or "0" }
+  local parts = { "1", Clean(name), way, tostring((FB.zone ~= RaceID() and FB.zone) or 0), FB.smart and "1" or "0" }
   for _, code in ipairs({ "TI", "AG", "HO", "PE", "HI" }) do parts[#parts + 1] = Clean(boxes[code]:GetText()) end
   local record = table.concat(parts, "\t")
   if LIVE then
     -- the server keeps the way before the character exists: it starts in its area, no teleport after the login
     local p = CreatePacket(GLUE_CMSG)
     p:PutString("FB"); p:PutString(name); p:PutString(way or "")
-    p:PutUInt8(CharacterCreate.selectedRace or 0); p:PutUInt8((FB.zone ~= CharacterCreate.selectedRace and FB.zone) or 0)
+    p:PutUInt8(RaceID()); p:PutUInt8((FB.zone ~= RaceID() and FB.zone) or 0)
     p:Send()
   end
   if NewCharacterSetupUtil and NewCharacterSetupUtil.SetPendingKeyValue then
