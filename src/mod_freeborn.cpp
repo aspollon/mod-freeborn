@@ -117,8 +117,9 @@ namespace
     bool IsPeoples(FactionEntry const* f)
     {
         static std::unordered_set<uint32> const heads = { 469, 67, 891, 892, 1037, 1052 };
-        // the battleground armies hang under no side in the DBC, yet start at Hated with the other side's races
-        static std::unordered_set<uint32> const armies = { 729, 730, 509, 510, 889, 890 };
+        // these hang under no side in the DBC, yet start at Hated with the other side's races
+        static std::unordered_set<uint32> const armies = { 729, 730, 509, 510, 889, 890,
+                                                           946, 947, 941, 978 };   // and the Outland holds: Honor Hold, Thrallmar, Mag'har, Kurenai
         if (f && armies.count(f->ID))
             return true;
         for (int depth = 0; f && depth < 3; ++depth)
@@ -292,7 +293,6 @@ namespace
     }
 
     // The new character starts where its way leads, saved before its first login: no teleport after it.
-    // No race intro: its camera flies over the race's home, and the client's loading screen waits for it.
     void PlaceAtStart(Player* p, uint8 zoneRace)
     {
         PlayerInfo const* info = sObjectMgr->GetPlayerInfo(zoneRace, p->getClass());
@@ -302,7 +302,7 @@ namespace
             return;
         uint32 const guid = p->GetGUID().GetCounter();
         CharacterDatabase.DirectExecute("UPDATE `characters` SET `map` = {}, `zone` = {}, `position_x` = {}, `position_y` = {}, "
-            "`position_z` = {}, `orientation` = {}, `cinematic` = 1 WHERE `guid` = {}", info->mapId, info->areaId, info->positionX,
+            "`position_z` = {}, `orientation` = {} WHERE `guid` = {}", info->mapId, info->areaId, info->positionX,
             info->positionY, info->positionZ, info->orientation, guid);
         CharacterDatabase.DirectExecute("REPLACE INTO `character_homebind` (`guid`, `mapId`, `zoneId`, `posX`, `posY`, `posZ`) "
             "VALUES ({}, {}, {}, {}, {}, {})", guid, info->mapId, info->areaId, info->positionX, info->positionY, info->positionZ);
@@ -365,6 +365,8 @@ public:
         }
         CharacterDatabase.DirectExecute("REPLACE INTO `character_freeborn` (`guid`, `way`, `chosen_at`) VALUES ({}, {}, UNIX_TIMESTAMP())",
                                         p->GetGUID().GetCounter(), chosen.way);
+        // no race intro for anyone who chose a way: the client's loading screen never ended under it
+        CharacterDatabase.DirectExecute("UPDATE `characters` SET `cinematic` = 1 WHERE `guid` = {}", p->GetGUID().GetCounter());
         if (chosen.zoneRace && chosen.zoneRace != p->getRace(true))
             PlaceAtStart(p, chosen.zoneRace);
         LOG_INFO("module", "Freeborn: {} is created on the way: {}.", p->GetName(), WayName(chosen.way));

@@ -196,11 +196,21 @@ local function Consume(rec, claimed)
   end
 end
 
+local entered, welcomeLater = false, false
+local function Welcome()
+  FreebornDB = FreebornDB or {}
+  if FreebornDB.welcomed then return end
+  local rec = Pending()
+  if rec then FreebornDB.welcomed = true; Consume(rec, false) end
+end
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:SetScript("OnEvent", function(_, event, prefix, msg, channel)
   if event == "PLAYER_ENTERING_WORLD" then
+    entered = true
+    if welcomeLater then welcomeLater = false; Welcome() end
     -- the server's own question may come before the interface is up: ask again once it is
     if not f.asked then f.asked = true; SendChatMessage(".freeborn ask", "SAY") end
     return
@@ -212,10 +222,8 @@ ev:SetScript("OnEvent", function(_, event, prefix, msg, channel)
     local rec = Pending()
     if rec then Consume(rec) else Open() end
   elseif cmd == "WELCOME" then
-    FreebornDB = FreebornDB or {}
-    if FreebornDB.welcomed then return end
-    local rec = Pending()
-    if rec then FreebornDB.welcomed = true; Consume(rec, false) end
+    -- the whisper comes during the loading screen: take the sheet once the world is shown
+    if entered then Welcome() else welcomeLater = true end
   elseif cmd == "CHOSEN" then
     f:Hide()
   end

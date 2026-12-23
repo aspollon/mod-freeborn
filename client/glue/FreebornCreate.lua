@@ -638,9 +638,11 @@ local function SideText(item)
   end
 end
 
-if CharacterSelectListItemMixin and CharacterSelectListItemMixin.Update then
-  local update = CharacterSelectListItemMixin.Update
-  CharacterSelectListItemMixin.Update = function(self, ...)
+local function WrapItem(item, update)
+  if item.freebornWrapped then return end
+  item.freebornWrapped = true
+  update = update or item.Update
+  item.Update = function(self, ...)
     local icon = self.Overlay and self.Overlay.FactionIcon
     if icon and not icon.freebornHooked then
       -- remember the crest CoA picked: it says the side when the creation screen left no record
@@ -650,6 +652,20 @@ if CharacterSelectListItemMixin and CharacterSelectListItemMixin.Update then
     end
     update(self, ...)
     pcall(SideText, self)
+  end
+end
+
+if CharacterSelectListItemMixin and CharacterSelectListItemMixin.Update then
+  local update = CharacterSelectListItemMixin.Update
+  -- the list's rows were made with the mixin before this file loaded: they carry the old Update
+  local list = CharacterSelect and CharacterSelect.list
+  for _, item in ipairs(list and list.ScrollFrame and list.ScrollFrame.buttons or {}) do
+    if item.Update then WrapItem(item) end
+  end
+  -- rows made later take the mixin's Update: wrap them on their first call
+  CharacterSelectListItemMixin.Update = function(self, ...)
+    WrapItem(self, update)
+    return self.Update(self, ...)
   end
 end
 
