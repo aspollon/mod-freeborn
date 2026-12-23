@@ -180,11 +180,14 @@ local function Pending()
 end
 
 
-local function Consume(rec)
+-- claimed: false when the server already has the way (sent from the creation screen; FB WELCOME)
+local function Consume(rec, claimed)
   NoIntro()
   pcall(SetCVar, CVAR, "")
   Remember(rec.way)
-  SendChatMessage(".freeborn claim " .. rec.way .. (rec.zone > 0 and (" " .. rec.zone) or ""), "SAY")
+  if claimed ~= false then
+    SendChatMessage(".freeborn claim " .. rec.way .. (rec.zone > 0 and (" " .. rec.zone) or ""), "SAY")
+  end
   local own = false
   for _, v in pairs(rec.sheet) do if v ~= "" then own = true end end
   -- AFK Roleplay keeps the sheet; without it the sheet has nowhere to go
@@ -208,6 +211,11 @@ ev:SetScript("OnEvent", function(_, event, prefix, msg, channel)
     racesForAll, raceSide = a == "1", b or "A"
     local rec = Pending()
     if rec then Consume(rec) else Open() end
+  elseif cmd == "WELCOME" then
+    FreebornDB = FreebornDB or {}
+    if FreebornDB.welcomed then return end
+    local rec = Pending()
+    if rec then FreebornDB.welcomed = true; Consume(rec, false) end
   elseif cmd == "CHOSEN" then
     f:Hide()
   end

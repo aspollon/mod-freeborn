@@ -19,6 +19,8 @@ local T = de and {
   warn = "Verstoßen: Jedes Volk ist dir feindlich, Wachen greifen dich an, und außerhalb von Zufluchtsorten bist du immer für PvP markiert. Nur deine Taten gewinnen Vertrauen zurück.",
   start = "Wo beginnst du?", own = "Volksstandard (vom Server festgelegt)",
   smart = "SmartGen: Die KI schreibt deinen Bogen beim ersten Betreten der Welt",
+  smartLive = "SmartGen: Die KI schreibt dir jetzt einen Bogen. Ändere ihn nach Belieben; er wird mit deinem Charakter gespeichert",
+  smartBusy = "Die KI schreibt ...", smartFailed = "Die KI hat gerade keinen Bogen geschafft. Noch einmal?", smartOff = "Der Server schreibt keine Bögen (Ollama-Chat aus).",
   smartNote = "Was du selbst einträgst, bleibt. Leere Felder füllt die KI. Gefällt dir ihr Vorschlag nicht, klickst du im Spiel noch einmal auf SmartGen.",
   TI = "Titel", AG = "Alter", HO = "Herkunft", PE = "Wesen", HI = "Geschichte",
   bridgeOk = "Deine Wahl wird beim ersten Betreten der Welt übernommen.",
@@ -37,6 +39,8 @@ local T = de and {
   warn = "Cast out: every people is hostile, guards attack on sight, and outside sanctuaries you are always open to PvP. Only your deeds can win trust back.",
   start = "Where do you begin?", own = "People's default (set by the server)",
   smart = "SmartGen: the AI writes your sheet when you first enter the world",
+  smartLive = "SmartGen: the AI writes you a sheet now. Change it as you like; it is saved with your character",
+  smartBusy = "The AI is writing ...", smartFailed = "The AI could not write a sheet just now. Again?", smartOff = "The server writes no sheets (Ollama chat off).",
   smartNote = "What you write yourself stays; the AI fills the empty fields. Don't like its draft? Click SmartGen again in the game.",
   TI = "Title", AG = "Age", HO = "Home", PE = "Manner", HI = "History",
   bridgeOk = "Your choice is taken over when you first enter the world.",
@@ -168,13 +172,43 @@ end
 local sheetPage = CreateFrame("Frame", nil, COLUMN)
 sheetPage:SetAllPoints(COLUMN)
 local boxes = {}
-local smartBox
-smartBox = Btn(sheetPage, "", 140, 28, function() FB.smart = not FB.smart; smartBox:SetText("SmartGen: " .. (FB.smart and T.on or T.off)) end)
+local smartBox, smartNote
+-- CoA64 with glue packets: the server writes the sheet here and now; an older exe keeps the switch (written in the world)
+local LIVE = type(CreatePacket) == "function" and type(RegisterPacket) == "function"
+local GLUE_CMSG, GLUE_SMSG = 0x002, 0x6E8
+local WAY_CONTEXT = {
+  alliance = "of the Alliance", horde = "of the Horde",
+  free = "a Freeborn, sworn to neither Alliance nor Horde and judged by deeds alone",
+  outcast = "an outcast, shunned by every people",
+}
+local function AskSheet()
+  local sex = GetSelectedSex and GetSelectedSex() or 2
+  local way = FB.way == "free" and (FB.start == "outcast" and "outcast" or "free") or FB.way
+  local p = CreatePacket(GLUE_CMSG)
+  p:PutString("OC"); p:PutString("gen")
+  p:PutString(CharacterCreateNameEdit and CharacterCreateNameEdit:GetText() or "")
+  p:PutUInt8(CharacterCreate.selectedRace or 0); p:PutUInt8(CharacterCreate.selectedClass or 0); p:PutUInt8(sex == 3 and 1 or 0)
+  p:PutString(WAY_CONTEXT[way] or "")
+  p:Send()
+  smartBox:Disable()
+  smartNote:SetText(T.smartBusy)
+  -- no answer (a server without the Ollama chat, or a lost one): the button comes back
+  local waited, timer = 0, CreateFrame("Frame")
+  timer:SetScript("OnUpdate", function(self, elapsed)
+    waited = waited + elapsed
+    if smartBox:IsEnabled() == 1 or smartBox:IsEnabled() == true then self:SetScript("OnUpdate", nil)
+    elseif waited > 120 then self:SetScript("OnUpdate", nil); smartBox:Enable(); smartNote:SetText(T.smartFailed) end
+  end)
+end
+smartBox = Btn(sheetPage, "", 140, 28, function()
+  if LIVE then AskSheet(); return end
+  FB.smart = not FB.smart; smartBox:SetText("SmartGen: " .. (FB.smart and T.on or T.off))
+end)
 smartBox:SetPoint("TOP", 0, 0)
-local smartNote = FS(sheetPage, "GlueFontHighlightSmall", 0.8, 0.8, 0.8)
+smartNote = FS(sheetPage, "GlueFontHighlightSmall", 0.8, 0.8, 0.8)
 smartNote:SetPoint("TOP", 0, -36)
 smartNote:SetWidth(320)
-smartNote:SetText(T.smart .. ". " .. T.smartNote)
+smartNote:SetText(LIVE and T.smartLive .. "." or T.smart .. ". " .. T.smartNote)
 do
   local y = -110
   for _, f in ipairs({ { "TI", 80, 1 }, { "AG", 40, 1 }, { "HO", 80, 1 }, { "PE", 300, 3 }, { "HI", 600, 6 } }) do
@@ -285,7 +319,12 @@ local function ShowExtra()
   else
     head:SetText(T.sheet); headSub:SetText(T.sheetSub)
     wayPage:Hide(); sheetPage:Show()
-    smartBox:SetText("SmartGen: " .. (FB.smart and T.on or T.off))
+    if LIVE then
+      FB.smart = false
+      smartBox:SetText("SmartGen")
+    else
+      smartBox:SetText("SmartGen: " .. (FB.smart and T.on or T.off))
+    end
     CharCreateOkayButton:SetText(T.create)
   end
   CharCreateOkayButton:Enable()
@@ -300,6 +339,13 @@ local function Save()
   local parts = { "1", Clean(name), way, tostring((FB.zone ~= CharacterCreate.selectedRace and FB.zone) or 0), FB.smart and "1" or "0" }
   for _, code in ipairs({ "TI", "AG", "HO", "PE", "HI" }) do parts[#parts + 1] = Clean(boxes[code]:GetText()) end
   local record = table.concat(parts, "\t")
+  if LIVE then
+    -- the server keeps the way before the character exists: it starts in its area, no teleport after the login
+    local p = CreatePacket(GLUE_CMSG)
+    p:PutString("FB"); p:PutString(name); p:PutString(way or "")
+    p:PutUInt8(CharacterCreate.selectedRace or 0); p:PutUInt8((FB.zone ~= CharacterCreate.selectedRace and FB.zone) or 0)
+    p:Send()
+  end
   if NewCharacterSetupUtil and NewCharacterSetupUtil.SetPendingKeyValue then
     NewCharacterSetupUtil.SetPendingKeyValue("freeborn", record)
   else
@@ -603,4 +649,24 @@ if CharacterSelectListItemMixin and CharacterSelectListItemMixin.Update then
     update(self, ...)
     pcall(SideText, self)
   end
+end
+
+-- The server's answers to the creation screen (CoA64 glue packets): a written sheet, or why there is none.
+if LIVE then
+  RegisterPacket(GLUE_SMSG, function(_, p)
+    local tag, state = p:GetString(), p:GetString()
+    if tag ~= "OC" then return end
+    smartBox:Enable()
+    if state == "proposal" then
+      for _, code in ipairs({ "TI", "AG", "HO", "PE", "HI" }) do
+        local v = p:GetString()
+        if v and boxes[code] then boxes[code]:SetText(v) end
+      end
+      smartNote:SetText(T.smartLive .. ".")
+    elseif state == "off" then
+      smartNote:SetText(T.smartOff)
+    else
+      smartNote:SetText(T.smartFailed)
+    end
+  end)
 end

@@ -56,3 +56,11 @@ A later CoA64 client will send the choice with the creation itself, so the chara
 - Sending the choice with the creation itself (needs the CoA64 client); until then the character enters the world at
   its race's place and is moved to the chosen start at once.
 - Freeborn bots, the wilderness camp start, learning languages, prices and greetings by standing.
+
+## With the CoA64 exe's glue packets
+
+A CoA64 exe that lets the character creation screen send packets (CreatePacket in glue) sends the way and the
+starting area to the server before the character exists. The new character is then saved where its way starts: no
+teleport and no second loading screen after the first login. Older exes keep working the old way (the add-on claims the
+way at the first login). The messages go as CMSG 0x002 (`CMSG_DBLOOKUP`, never handled by the core) with the tag "FB";
+answers come back as 0x6E8.

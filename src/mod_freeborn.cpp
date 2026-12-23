@@ -19,6 +19,9 @@
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
+#include <map>
+#include <mutex>
 
 #include <string>
 #include <unordered_set>
@@ -246,18 +249,10 @@ namespace
         p->SendDirectMessage(&data);
     }
 
-    // The way a player may still take: only a fresh character, once.
-    std::string Claim(Player* p, uint8 way, uint8 zoneRace)
+    // The realm's rules for a way and a starting area; fills in the start of a side's member from the other side's people.
+    std::string CheckChoice(uint8 race, uint8 way, uint8& zoneRace)
     {
-        if (!g_cfg.enable)
-            return "The world knows no other ways on this realm.";
-        if (way == WAY_RACE)
-            return "Choose alliance, horde, free or outcast.";
-        if (LoadWay(p->GetGUID().GetCounter()) != WAY_RACE)
-            return "Your way is already chosen.";
-        if (!CanStillChoose(p))
-            return "Only a new character can still choose its way.";
-        TeamId const raceTeam = Player::TeamIdForRace(p->getRace(true));
+        TeamId const raceTeam = Player::TeamIdForRace(race);
         if ((way == WAY_ALLIANCE || way == WAY_HORDE) && (way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE) != raceTeam &&
             !g_cfg.racesForAll)
             return "On this realm your people can only follow its own side, or be Freeborn.";
@@ -271,6 +266,60 @@ namespace
             if (!ok)
                 return "That starting area belongs to the other side.";
         }
+        return std::string();
+    }
+
+    // The choice the creation screen sent before the character existed (CoA64's glue packets), by account and name.
+    // Filled on the socket thread, read on the world thread.
+    struct Chosen { uint8 way; uint8 zoneRace; time_t at; };
+    std::mutex g_chosenLock;
+    std::map<std::pair<uint32, std::string>, Chosen> g_chosen;
+
+    constexpr uint16 GLUE_CMSG = 0x002;     // CMSG_DBLOOKUP: never handled, below CoA's extension range
+    constexpr uint16 GLUE_SMSG = 0x6E8;     // free in CoA's table; the glue handler reads it
+
+    std::string Lower(std::string s)
+    {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        return s;
+    }
+
+    void GlueReply(WorldSession* session, std::string const& tag, std::string const& state, std::string const& text)
+    {
+        WorldPacket data(Opcodes(GLUE_SMSG), 64);
+        data << tag << state << text;
+        session->SendPacket(&data);
+    }
+
+    // The new character starts where its way leads, saved before its first login: no teleport after it.
+    void PlaceAtStart(Player* p, uint8 zoneRace)
+    {
+        PlayerInfo const* info = sObjectMgr->GetPlayerInfo(zoneRace, p->getClass());
+        for (uint8 c = 1; (!info || !info->displayId_m) && c < MAX_CLASSES; ++c)
+            info = sObjectMgr->GetPlayerInfo(zoneRace, c);
+        if (!info || !info->displayId_m)
+            return;
+        uint32 const guid = p->GetGUID().GetCounter();
+        CharacterDatabase.DirectExecute("UPDATE `characters` SET `map` = {}, `zone` = {}, `position_x` = {}, `position_y` = {}, "
+            "`position_z` = {}, `orientation` = {} WHERE `guid` = {}", info->mapId, info->areaId, info->positionX,
+            info->positionY, info->positionZ, info->orientation, guid);
+        CharacterDatabase.DirectExecute("REPLACE INTO `character_homebind` (`guid`, `mapId`, `zoneId`, `posX`, `posY`, `posZ`) "
+            "VALUES ({}, {}, {}, {}, {}, {})", guid, info->mapId, info->areaId, info->positionX, info->positionY, info->positionZ);
+    }
+
+    // The way a player may still take: only a fresh character, once.
+    std::string Claim(Player* p, uint8 way, uint8 zoneRace)
+    {
+        if (!g_cfg.enable)
+            return "The world knows no other ways on this realm.";
+        if (way == WAY_RACE)
+            return "Choose alliance, horde, free or outcast.";
+        if (LoadWay(p->GetGUID().GetCounter()) != WAY_RACE)
+            return "Your way is already chosen.";
+        if (!CanStillChoose(p))
+            return "Only a new character can still choose its way.";
+        if (std::string const no = CheckChoice(p->getRace(true), way, zoneRace); !no.empty())
+            return no;
 
         CharacterDatabase.DirectExecute("REPLACE INTO `character_freeborn` (`guid`, `way`, `chosen_at`) VALUES ({}, {}, UNIX_TIMESTAMP())",
                                         p->GetGUID().GetCounter(), way);
@@ -290,7 +339,44 @@ class FreebornPlayer : public PlayerScript
 {
 public:
     FreebornPlayer() : PlayerScript("FreebornPlayer", {
-        PLAYERHOOK_ON_LOAD_FROM_DB, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_UPDATE_ZONE, PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD }) { }
+        PLAYERHOOK_ON_LOAD_FROM_DB, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_UPDATE_ZONE, PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD,
+        PLAYERHOOK_ON_CREATE, PLAYERHOOK_ON_FIRST_LOGIN }) { }
+
+    // the way chosen on the creation screen, if it came: kept for the new character and its start placed there
+    void OnPlayerCreate(Player* p) override
+    {
+        if (!g_cfg.enable || !p->GetSession())
+            return;
+        Chosen chosen{};
+        {
+            std::lock_guard<std::mutex> lock(g_chosenLock);
+            auto it = g_chosen.find({ p->GetSession()->GetAccountId(), Lower(p->GetName()) });
+            if (it == g_chosen.end())
+                return;
+            chosen = it->second;
+            g_chosen.erase(it);
+        }
+        CharacterDatabase.DirectExecute("REPLACE INTO `character_freeborn` (`guid`, `way`, `chosen_at`) VALUES ({}, {}, UNIX_TIMESTAMP())",
+                                        p->GetGUID().GetCounter(), chosen.way);
+        if (chosen.zoneRace && chosen.zoneRace != p->getRace(true))
+            PlaceAtStart(p, chosen.zoneRace);
+        LOG_INFO("module", "Freeborn: {} is created on the way: {}.", p->GetName(), WayName(chosen.way));
+    }
+
+    // a way chosen before the first login: the standing it brings, and the add-on takes the creation screen's sheet
+    void OnPlayerFirstLogin(Player* p) override
+    {
+        if (!g_cfg.enable)
+            return;
+        uint8 const way = LoadWay(p->GetGUID().GetCounter());
+        if (way == WAY_RACE)
+            return;
+        SeedStanding(p, way);
+        if (way == WAY_OUTCAST)
+            p->UpdatePvP(true, true);
+        if (!p->GetSession()->IsBot())
+            Whisper(p, "FB\tWELCOME");
+    }
 
     // a fresh character is asked for its way (the Freeborn add-on opens its window); "1" = any race may join either side
     void OnPlayerLogin(Player* p) override
@@ -373,6 +459,10 @@ public:
         if (p && CanStillChoose(p))
             Whisper(p, std::string("FB\tCHOOSE\t") + (g_cfg.racesForAll ? "1" : "0") + "\t" +
                        (Player::TeamIdForRace(p->getRace(true)) == TEAM_HORDE ? "H" : "A"));
+        // chosen on the creation screen: the add-on, up by now, takes the sheet (once; it remembers)
+        else if (p && g_cfg.enable && p->GetLevel() == 1 && p->GetTotalPlayedTime() <= g_cfg.claimMinutes * MINUTE &&
+                 LoadWay(p->GetGUID().GetCounter()) != WAY_RACE)
+            Whisper(p, "FB\tWELCOME");
         return true;
     }
 
@@ -414,6 +504,52 @@ public:
     }
 };
 
+// The creation screen's messages (CoA64 glue packets), before the character exists: "FB", name, way word, race,
+// zone race.
+class FreebornGlue : public ServerScript
+{
+public:
+    FreebornGlue() : ServerScript("FreebornGlue", { SERVERHOOK_CAN_PACKET_RECEIVE_EARLY }) { }
+
+    bool CanPacketReceiveEarly(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (packet.GetOpcode() != GLUE_CMSG || !session || session->GetPlayer())
+            return true;
+        WorldPacket in(packet);
+        std::string tag, name, word;
+        uint8 race = 0, zoneRace = 0;
+        in >> tag;
+        if (tag != "FB")
+            return true;    // another module's message
+        in >> name >> word >> race >> zoneRace;
+        if (!g_cfg.enable)
+        {
+            GlueReply(session, "FB", "off", "");
+            return false;
+        }
+        uint8 const way = WayFromWord(word);
+        if (way == WAY_RACE)
+        {
+            GlueReply(session, "FB", "ok", "");
+            return false;
+        }
+        if (std::string const no = CheckChoice(race, way, zoneRace); !no.empty())
+        {
+            GlueReply(session, "FB", "refused", no);
+            return false;
+        }
+        time_t const now = time(nullptr);
+        {
+            std::lock_guard<std::mutex> lock(g_chosenLock);
+            for (auto it = g_chosen.begin(); it != g_chosen.end();)
+                it = now - it->second.at > 3600 ? g_chosen.erase(it) : std::next(it);
+            g_chosen[{ session->GetAccountId(), Lower(name) }] = Chosen{ way, zoneRace, now };
+        }
+        GlueReply(session, "FB", "ok", "");
+        return false;
+    }
+};
+
 class FreebornWorld : public WorldScript
 {
 public:
@@ -444,4 +580,5 @@ void Addmod_freebornScripts()
     new FreebornPlayer();
     new FreebornCommand();
     new FreebornWorld();
+    new FreebornGlue();
 }
