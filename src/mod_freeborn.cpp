@@ -237,7 +237,16 @@ namespace
                         standing = std::max(standing, g_cfg.homeStanding);
                     break;
             }
-            rm.SetOneFactionReputation(f, float(standing), false);   // no spillover onto the neighbours
+            // no spillover onto the neighbours. mod-cfbg refuses one AV army per race and pours the amount into the
+            // other (Frostwolf stayed Hated): those two, and anything refused, are written straight into the row
+            bool const army = f->ID == 729 || f->ID == 730;
+            if (army || !rm.SetOneFactionReputation(f, float(standing), false))
+                if (FactionState* st = const_cast<FactionState*>(rm.GetState(f)))
+                {
+                    st->Standing = standing - ReputationMgr::GetBaseReputation(f, p->getRaceMask(), p->getClassMask());
+                    st->needSend = true;
+                    st->needSave = true;
+                }
             rm.SetAtWar(f->reputationListID, standing < -3000);
             ++set;
         }
