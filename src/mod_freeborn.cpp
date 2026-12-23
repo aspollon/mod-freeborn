@@ -44,7 +44,7 @@ namespace
         uint32 outcastTemplate = 9911;
         uint32 allianceTemplate = 1;    // the Human player's: friendly to the Alliance
         uint32 hordeTemplate = 2;       // the Orc player's
-        int32 homeStanding = 9000;      // Honored
+        int32 homeStanding = 3000;      // Friendly
         int32 othersStanding = 3000;    // Friendly
         int32 outcastStanding = -3500;  // Hostile
         uint32 claimMinutes = 30;
@@ -197,7 +197,7 @@ namespace
             switch (way)
             {
                 case WAY_FREEBORN:
-                    standing = f == home ? g_cfg.homeStanding : g_cfg.othersStanding;
+                    standing = g_cfg.othersStanding;   // a Freeborn belongs to no people, its own race's included
                     break;
                 case WAY_OUTCAST:
                     standing = g_cfg.outcastStanding;
@@ -425,8 +425,8 @@ public:
         g_cfg.racesForAll = sConfigMgr->GetOption<bool>("Freeborn.RacesForAll", true);
         g_cfg.freebornTemplate = sConfigMgr->GetOption<uint32>("Freeborn.FactionTemplate", 9910);
         g_cfg.outcastTemplate = sConfigMgr->GetOption<uint32>("Freeborn.OutcastFactionTemplate", 9911);
-        g_cfg.homeStanding = sConfigMgr->GetOption<int32>("Freeborn.HomeStanding", 9000);
-        g_cfg.othersStanding = sConfigMgr->GetOption<int32>("Freeborn.OthersStanding", 3000);
+        g_cfg.homeStanding = sConfigMgr->GetOption<int32>("Freeborn.HomeStanding", 3000);
+        g_cfg.othersStanding = sConfigMgr->GetOption<int32>("Freeborn.FreebornStanding", 3000);
         g_cfg.outcastStanding = sConfigMgr->GetOption<int32>("Freeborn.OutcastStanding", -3500);
         g_cfg.claimMinutes = sConfigMgr->GetOption<uint32>("Freeborn.ClaimMinutes", 30);
     }

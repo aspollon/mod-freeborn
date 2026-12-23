@@ -540,3 +540,62 @@ CharacterCreate:HookScript("OnShow", function()
   panel:Hide()
   if CharacterCreateFrame.state == Enum.CharCreateSteps.ClassRace then pcall(CharacterCreate_LoadStep) end
 end)
+
+-- Character select: the side as coloured text instead of a crest; a Freeborn has no crest to show.
+local SIDE_TEXT = {
+  alliance = { de and "Allianz" or "Alliance", "ff4f8fff" },
+  horde    = { "Horde", "ffe03a3a" },
+  free     = { "Freeborn", "ffe6b422" },
+  outcast  = { de and "Verstoßener" or "Outcast", "ff9a9a9a" },
+}
+
+local function StoredWay(name)
+  local util = NewCharacterSetupUtil
+  if not (util and util.GetCharacterData and name) then return nil end
+  for _, n in ipairs({ name, strlower(name) }) do
+    local ok, rec = pcall(util.GetCharacterData, n, "freeborn")
+    if ok and type(rec) == "string" then
+      local way = select(3, strsplit("\t", rec))
+      if way and way ~= "" then return way end
+    end
+  end
+end
+
+local function SideText(item)
+  local icon = item.Overlay and item.Overlay.FactionIcon
+  if not icon or CharacterSelect.viewingInactiveList then return end
+  local label = item.Overlay.FreebornSide
+  if not label then
+    label = item.Overlay:CreateFontString(nil, "OVERLAY", "GlueFontNormal")
+    label:SetPoint("CENTER", icon, "CENTER", 0, 0)
+    item.Overlay.FreebornSide = label
+  end
+  local atlas = icon:IsShown() and icon.freebornAtlas or nil
+  local way = StoredWay(item.Content and item.Content.Name and item.Content.Name:GetText())
+  if not SIDE_TEXT[way] then
+    way = atlas and (atlas:find("alliance") and "alliance" or atlas:find("horde") and "horde") or nil
+  end
+  local entry = SIDE_TEXT[way]
+  if entry then
+    label:SetText("|c" .. entry[2] .. entry[1] .. "|r")
+    label:Show()
+    icon:Hide()
+  else
+    label:Hide()
+  end
+end
+
+if CharacterSelectListItemMixin and CharacterSelectListItemMixin.Update then
+  local update = CharacterSelectListItemMixin.Update
+  CharacterSelectListItemMixin.Update = function(self, ...)
+    local icon = self.Overlay and self.Overlay.FactionIcon
+    if icon and not icon.freebornHooked then
+      -- remember the crest CoA picked: it says the side when the creation screen left no record
+      local setAtlas = icon.SetAtlas
+      icon.SetAtlas = function(tex, atlas, ...) tex.freebornAtlas = atlas; return setAtlas(tex, atlas, ...) end
+      icon.freebornHooked = true
+    end
+    update(self, ...)
+    pcall(SideText, self)
+  end
+end

@@ -31,20 +31,20 @@ Freeborn.FactionTemplate = 9910
 Freeborn.OutcastFactionTemplate = 9911
 
 #
-#    Freeborn.HomeStanding
-#        Description: Starting standing of a Freeborn with its own people (9000 = Honored). Also the least a
-#                     character starts with at home on the other side.
-#        Default:     9000
-#
-Freeborn.HomeStanding = 9000
-
-#
-#    Freeborn.OthersStanding
-#        Description: Starting standing of a Freeborn with every other people (3000 = Friendly). Below 0 (Unfriendly)
-#                     vendors and quest givers turn away, so a start at 0 would close a door at the first bad choice.
+#    Freeborn.FreebornStanding
+#        Description: Starting standing of a Freeborn with every people alike, its own race's included (3000 =
+#                     Friendly). Below 0 (Unfriendly) vendors and quest givers turn away, so a start at 0 would close
+#                     a door at the first bad choice.
 #        Default:     3000
 #
-Freeborn.OthersStanding = 3000
+Freeborn.FreebornStanding = 3000
+
+#
+#    Freeborn.HomeStanding
+#        Description: The least a character who joins the other side starts with at its race's home (3000 = Friendly).
+#        Default:     3000
+#
+Freeborn.HomeStanding = 3000
 
 #
 #    Freeborn.OutcastStanding
