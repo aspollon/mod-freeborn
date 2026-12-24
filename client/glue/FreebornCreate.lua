@@ -184,7 +184,7 @@ local boxes = {}
 local smartBox, smartNote
 -- CoA64 with glue packets: the server writes the sheet here and now; an older exe keeps the switch (written in the world)
 local LIVE = type(CreatePacket) == "function" and type(RegisterPacket) == "function"
-local GLUE_CMSG, GLUE_SMSG = 0x002, 0x6E8
+local GLUE_CMSG, GLUE_SMSG = 0x002, 0x6E0
 local WAY_CONTEXT = {
   alliance = "of the Alliance", horde = "of the Horde",
   free = "a Freeborn, sworn to neither Alliance nor Horde and judged by deeds alone",

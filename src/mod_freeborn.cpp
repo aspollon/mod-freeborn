@@ -309,7 +309,7 @@ namespace
     std::map<std::pair<uint32, std::string>, Chosen> g_chosen;
 
     constexpr uint16 GLUE_CMSG = 0x002;     // CMSG_DBLOOKUP: never handled, below CoA's extension range
-    constexpr uint16 GLUE_SMSG = 0x6E8;     // free in CoA's table; the glue handler reads it
+    constexpr uint16 GLUE_SMSG = 0x6E0;     // free in CoA's table (0x6E8 is its Aura137); the glue handler reads it
 
     std::string Lower(std::string s)
     {
