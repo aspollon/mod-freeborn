@@ -484,6 +484,7 @@ public:
             { "ask", HandleAsk, SEC_PLAYER, Console::No },
             { "status", HandleStatus, SEC_PLAYER, Console::No },
             { "set", HandleSet, SEC_GAMEMASTER, Console::No },
+            { "bots", HandleBots, SEC_GAMEMASTER, Console::Yes },
         };
         static ChatCommandTable root = { { "freeborn", sub } };
         return root;
@@ -527,6 +528,44 @@ public:
                     handler->PSendSysMessage("{}: {} (base {}, own {}), flags {}, at war {}.", f->name[0], rm.GetReputation(f),
                                              ReputationMgr::GetBaseReputation(f, p->getRaceMask(), p->getClassMask()), st->Standing,
                                              uint32(st->Flags), rm.IsAtWar(f) ? "yes" : "no");
+        return true;
+    }
+
+    // .freeborn bots: random bots per race and side, to see that every people turns up on both
+    static bool HandleBots(ChatHandler* handler)
+    {
+        std::unordered_set<uint32> botAccounts;
+        if (QueryResult r = LoginDatabase.Query("SELECT `id` FROM `account` WHERE `username` LIKE 'RNDBOT%'"))
+            do botAccounts.insert(r->Fetch()[0].Get<uint32>()); while (r->NextRow());
+        std::map<uint8, std::pair<uint32, uint32>> sides;   // race -> Alliance, Horde
+        if (QueryResult r = CharacterDatabase.Query("SELECT c.`account`, c.`race`, f.`way` FROM `characters` c "
+                                                    "LEFT JOIN `character_freeborn` f ON f.`guid` = c.`guid`"))
+            do
+            {
+                Field* f = r->Fetch();
+                if (!botAccounts.count(f[0].Get<uint32>()))
+                    continue;
+                uint8 race = f[1].Get<uint8>();
+                uint8 way = f[2].IsNull() ? 0 : f[2].Get<uint8>();
+                bool alliance = way == 1 || (way != 2 && Player::TeamIdForRace(race) == TEAM_ALLIANCE);
+                (alliance ? sides[race].first : sides[race].second)++;
+            } while (r->NextRow());
+        if (sides.empty())
+        {
+            handler->SendSysMessage("No random bots found.");
+            return true;
+        }
+        uint32 lopsided = 0;
+        for (auto const& [race, n] : sides)
+        {
+            ChrRacesEntry const* e = sChrRacesStore.LookupEntry(race);
+            bool one = !n.first || !n.second;
+            lopsided += one;
+            handler->PSendSysMessage("{} ({}): Alliance {}, Horde {}{}", e ? e->name[0] : "?", race, n.first, n.second,
+                                     one ? "  <- only one side" : "");
+        }
+        handler->PSendSysMessage("{} races, {} of them on one side only. Bots made before BotsAnySide keep their side.",
+                                 sides.size(), lopsided);
         return true;
     }
 
