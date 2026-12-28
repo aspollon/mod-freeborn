@@ -2,9 +2,7 @@ diff --git a/src/Bot/Factory/RandomPlayerbotFactory.cpp b/src/Bot/Factory/Random
 index 0013bb4d..771f0b39 100644
 --- a/src/Bot/Factory/RandomPlayerbotFactory.cpp
 +++ b/src/Bot/Factory/RandomPlayerbotFactory.cpp
-@@ -14,6 +14,7 @@
- #include "CoaReborn.h"
- #include "CoaWildcard.h"
+@@ -16,4 +16,5 @@
  #include "ObjectAccessor.h"
 +#include "Config.h"
  #include "Player.h"
