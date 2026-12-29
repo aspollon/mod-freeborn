@@ -22,7 +22,7 @@
 #include <algorithm>
 #include <map>
 #include <mutex>
-
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -254,18 +254,48 @@ namespace
         LOG_INFO("module", "Freeborn: {} - standing set with {} peoples for the way {}.", p->GetName(), set, WayName(way));
     }
 
-    // A fresh character's first start in a starting area of another race (the zone's race; the class's own place if it
-    // has one, else any class of that race).
-    bool SendToStart(Player* p, uint8 zoneRace)
+    // The place of a starting area (named by the race whose area it is), for a class: the class's own place if it has one,
+    // else that of any class of the race. CoA starts Blood Elves in Deathknell and Draenei in Shadowglen (its
+    // playercreateinfo), so Sunstrider Isle and Ammen Vale are not their race's start any more: those two are written here.
+    // Death Knights begin at Ebon Hold everywhere.
+    struct StartPlace { uint32 map; uint32 area; float x, y, z, o; };
+
+    bool OwnAreaMoved(uint8 race) { return race == RACE_BLOODELF || race == RACE_DRAENEI; }
+
+    std::optional<StartPlace> PlaceOf(uint8 zoneRace, uint8 cls)
     {
-        PlayerInfo const* info = sObjectMgr->GetPlayerInfo(zoneRace, p->getClass());
+        if (cls != CLASS_DEATH_KNIGHT)
+        {
+            if (zoneRace == RACE_BLOODELF)
+                return StartPlace{ 530, 3431, 10349.6f, -6357.29f, 33.4026f, 5.31605f };
+            if (zoneRace == RACE_DRAENEI)
+                return StartPlace{ 530, 3526, -3961.64f, -13931.2f, 100.615f, 2.08364f };
+        }
+        PlayerInfo const* info = sObjectMgr->GetPlayerInfo(zoneRace, cls);
         for (uint8 c = 1; (!info || !info->displayId_m) && c < MAX_CLASSES; ++c)
             info = sObjectMgr->GetPlayerInfo(zoneRace, c);
         if (!info || !info->displayId_m)
+            return std::nullopt;
+        return StartPlace{ info->mapId, info->areaId, info->positionX, info->positionY, info->positionZ, info->orientation };
+    }
+
+    // The area a choice leads to, 0 for the race's start as the realm has it. "Their own" comes as 0 from the client; for
+    // the two peoples CoA moved, the screens still name their old area, so that is where they go.
+    uint8 ChosenArea(uint8 race, uint8 zoneRace)
+    {
+        if (!zoneRace && OwnAreaMoved(race))
+            return race;
+        return zoneRace != race || OwnAreaMoved(race) ? zoneRace : 0;
+    }
+
+    // A fresh character's first start in the starting area it chose.
+    bool SendToStart(Player* p, uint8 zoneRace)
+    {
+        std::optional<StartPlace> const at = PlaceOf(zoneRace, p->getClass());
+        if (!at)
             return false;
-        WorldLocation start(info->mapId, info->positionX, info->positionY, info->positionZ, info->orientation);
-        p->SetHomebind(start, info->areaId);
-        p->TeleportTo(info->mapId, info->positionX, info->positionY, info->positionZ, info->orientation);
+        p->SetHomebind(WorldLocation(at->map, at->x, at->y, at->z, at->o), at->area);
+        p->TeleportTo(at->map, at->x, at->y, at->z, at->o);
         return true;
     }
 
@@ -327,17 +357,14 @@ namespace
     // The new character starts where its way leads, saved before its first login: no teleport after it.
     void PlaceAtStart(Player* p, uint8 zoneRace)
     {
-        PlayerInfo const* info = sObjectMgr->GetPlayerInfo(zoneRace, p->getClass());
-        for (uint8 c = 1; (!info || !info->displayId_m) && c < MAX_CLASSES; ++c)
-            info = sObjectMgr->GetPlayerInfo(zoneRace, c);
-        if (!info || !info->displayId_m)
+        std::optional<StartPlace> const at = PlaceOf(zoneRace, p->getClass());
+        if (!at)
             return;
         uint32 const guid = p->GetGUID().GetCounter();
         CharacterDatabase.DirectExecute("UPDATE `characters` SET `map` = {}, `zone` = {}, `position_x` = {}, `position_y` = {}, "
-            "`position_z` = {}, `orientation` = {} WHERE `guid` = {}", info->mapId, info->areaId, info->positionX,
-            info->positionY, info->positionZ, info->orientation, guid);
+            "`position_z` = {}, `orientation` = {} WHERE `guid` = {}", at->map, at->area, at->x, at->y, at->z, at->o, guid);
         CharacterDatabase.DirectExecute("REPLACE INTO `character_homebind` (`guid`, `mapId`, `zoneId`, `posX`, `posY`, `posZ`) "
-            "VALUES ({}, {}, {}, {}, {}, {})", guid, info->mapId, info->areaId, info->positionX, info->positionY, info->positionZ);
+            "VALUES ({}, {}, {}, {}, {}, {})", guid, at->map, at->area, at->x, at->y, at->z);
     }
 
     // The way a player may still take: only a fresh character, once.
@@ -358,8 +385,8 @@ namespace
                                         p->GetGUID().GetCounter(), way);
         Apply(p, way);
         SeedStanding(p, way);
-        if (zoneRace && zoneRace != p->getRace(true))
-            SendToStart(p, zoneRace);
+        if (uint8 const area = ChosenArea(p->getRace(true), zoneRace))
+            SendToStart(p, area);
         if (way == WAY_OUTCAST)
             p->UpdatePvP(true, true);
         LOG_INFO("module", "Freeborn: {} takes the way: {}.", p->GetName(), WayName(way));
@@ -403,9 +430,10 @@ public:
                                         p->GetGUID().GetCounter(), chosen.way);
         // no race intro for anyone who chose a way: the client's loading screen never ended under it
         CharacterDatabase.DirectExecute("UPDATE `characters` SET `cinematic` = 1 WHERE `guid` = {}", p->GetGUID().GetCounter());
-        if (chosen.zoneRace && chosen.zoneRace != p->getRace(true))
-            PlaceAtStart(p, chosen.zoneRace);
-        LOG_INFO("module", "Freeborn: {} is created on the way: {}.", p->GetName(), WayName(chosen.way));
+        if (uint8 const area = ChosenArea(p->getRace(true), chosen.zoneRace))
+            PlaceAtStart(p, area);
+        LOG_INFO("module", "Freeborn: {} is created on the way: {} (race {}, starting area of race {}).", p->GetName(), WayName(chosen.way),
+                 p->getRace(true), chosen.zoneRace);
     }
 
     // a way chosen before the first login: the standing it brings, and the add-on takes the creation screen's sheet
