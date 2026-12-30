@@ -12,6 +12,7 @@
 #include "DatabaseEnv.h"
 #include "GameGraveyard.h"
 #include "Log.h"
+#include "MapMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -216,7 +217,7 @@ namespace
             // a later entry on the same reputation row (CoA's own factions) would overwrite the first: Frostwolf kept 0
             if (!done.insert(f->reputationListID).second)
             {
-                LOG_INFO("module", "Freeborn: faction {} ({}) shares reputation row {} with an earlier one; left alone.",
+                LOG_DEBUG("module", "Freeborn: faction {} ({}) shares reputation row {} with an earlier one; left alone.",
                          f->ID, f->name[0], f->reputationListID);
                 continue;
             }
@@ -252,7 +253,10 @@ namespace
             ++set;
         }
         rm.SendStates();
-        LOG_INFO("module", "Freeborn: {} - standing set with {} peoples for the way {}.", p->GetName(), set, WayName(way));
+        if (p->GetSession()->IsBot())
+            LOG_DEBUG("module", "Freeborn: bot {} - standing set with {} peoples for the way {}.", p->GetName(), set, WayName(way));
+        else
+            LOG_INFO("module", "Freeborn: {} - standing set with {} peoples for the way {}.", p->GetName(), set, WayName(way));
     }
 
     // The place of a starting area (named by the race whose area it is), for a class: the class's own place if it has one,
@@ -298,6 +302,66 @@ namespace
         p->SetHomebind(WorldLocation(at->map, at->x, at->y, at->z, at->o), at->area);
         p->TeleportTo(at->map, at->x, at->y, at->z, at->o);
         return true;
+    }
+
+    bool OnOtherSide(Player* p)
+    {
+        return !p->IsFreeborn() && p->GetTeamId(true) != Player::TeamIdForRace(p->getRace(true));
+    }
+
+    // Land of the side a character fights: its zone says whose it is (AreaTable: 2 = Alliance, 4 = Horde).
+    bool IsEnemyLand(Player* p, uint32 map, float x, float y, float z)
+    {
+        AreaTableEntry const* zone = sAreaTableStore.LookupEntry(sMapMgr->GetZoneId(PHASEMASK_NORMAL, map, x, y, z));
+        return zone && zone->team == (p->GetTeamId(true) == TEAM_ALLIANCE ? 4u : 2u);
+    }
+
+    // A random bot of the other side's people is made by mod-playerbots, not on the creation screen: it had its race's
+    // standing (the guards of its own side's cities hated it, it fought them and the city was "under attack") and its
+    // race's start for a hearth (it lived among its enemies). Both are put right at login, for bots made long ago too.
+    void SettleBot(Player* p)
+    {
+        TeamId const side = p->GetTeamId(true);
+        FactionEntry const* capital = sFactionStore.LookupEntry(side == TEAM_ALLIANCE ? 72 : 76);   // Stormwind, Orgrimmar
+        if (capital && p->GetReputationMgr().GetRank(capital) <= REP_HOSTILE)
+            SeedStanding(p, side == TEAM_ALLIANCE ? WAY_ALLIANCE : WAY_HORDE);
+
+        // the same place as SideStart in the mod-playerbots patch; none on map 530, which mod-playerbots keeps bots off
+        static uint8 const starts[2][3] = { { RACE_HUMAN, RACE_DWARF, RACE_NIGHTELF }, { RACE_ORC, RACE_UNDEAD_PLAYER, RACE_TAUREN } };
+        std::optional<StartPlace> const at =
+            PlaceOf(starts[side == TEAM_ALLIANCE ? 0 : 1][p->GetGUID().GetCounter() % 3], CLASS_WARRIOR);
+        if (at && IsEnemyLand(p, p->m_homebindMapId, p->m_homebindX, p->m_homebindY, p->m_homebindZ))
+            p->SetHomebind(WorldLocation(at->map, at->x, at->y, at->z, at->o), at->area);
+
+        // once the login is over: out of the enemy's land, to its hearth
+        ObjectGuid const guid = p->GetGUID();
+        p->m_Events.AddEventAtOffset([guid]()
+        {
+            Player* bot = ObjectAccessor::FindPlayer(guid);
+            if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive() || bot->IsInCombat() || bot->GetGroup() ||
+                bot->IsInFlight() || bot->GetTransport() || bot->GetMap()->Instanceable() ||
+                !IsEnemyLand(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+                return;
+            bot->TeleportTo(bot->m_homebindMapId, bot->m_homebindX, bot->m_homebindY, bot->m_homebindZ, bot->GetOrientation());
+        }, 3s);
+    }
+
+    // The cross-faction battlegrounds put everyone who plays for its own side, and everyone who leaves, back into its
+    // race's faction: a Freeborn, or one who walks with the other side, came out as an enemy of its own.
+    void KeepFaction(Player* p)
+    {
+        // in a battleground only one who plays there for the side it chose; anyone else's faction is that module's
+        if (p->InBattleground() && !(OnOtherSide(p) && p->GetTeamId() == p->GetTeamId(true)))
+            return;
+        if (p->IsGameMaster() || p->IsCharmed() || p->HasAuraType(SPELL_AURA_MOD_FACTION))
+            return;
+        uint32 worn = 0;
+        if (p->IsFreeborn())
+            worn = p->GetFreeborn() == 1 ? g_cfg.freebornTemplate : g_cfg.outcastTemplate;
+        else if (OnOtherSide(p))
+            worn = p->GetTeamId(true) == TEAM_ALLIANCE ? g_cfg.allianceTemplate : g_cfg.hordeTemplate;
+        if (worn && p->GetFaction() != worn)
+            p->SetFactionForRace(p->getRace(true));
     }
 
     bool CanStillChoose(Player* p)
@@ -457,6 +521,8 @@ public:
     {
         if (g_cfg.enable && (p->IsFreeborn() || p->GetTeamId(true) != Player::TeamIdForRace(p->getRace(true))))
             ShowPeoples(p);
+        if (g_cfg.enable && p->GetSession()->IsBot() && OnOtherSide(p))
+            SettleBot(p);
         if (!p->GetSession()->IsBot() && CanStillChoose(p))
             Whisper(p, std::string("FB\tCHOOSE\t") + (g_cfg.racesForAll ? "1" : "0") + "\t" +
                        (Player::TeamIdForRace(p->getRace(true)) == TEAM_HORDE ? "H" : "A"));
@@ -472,6 +538,8 @@ public:
     // the cast out are always open to a fight, outside sanctuaries
     void OnPlayerUpdateZone(Player* p, uint32 /*newZone*/, uint32 newArea) override
     {
+        if (g_cfg.enable)
+            KeepFaction(p);
         if (p->GetFreeborn() != 2)
             return;
         AreaTableEntry const* area = sAreaTableStore.LookupEntry(newArea);
