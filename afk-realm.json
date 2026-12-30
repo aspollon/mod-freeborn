@@ -59,7 +59,7 @@
   }
  ],
  "client": {
-  "why": "The new character creation (people, class, looks, then way, starting area and roleplay sheet), the window that asks in the world when the creation could not pass the choice on, and the two faction templates a Freeborn wears (without them the client would colour names and allow attacks by the race's side).",
+  "why": "The new character creation (people, class, looks, then way, starting area and roleplay sheet), the window that asks in the world when the creation could not pass the choice on, the two faction templates a Freeborn wears (without them the client would colour names and allow attacks by the race's side) and the one that lets the client heal and buff a Freeborn and the members of its group.",
   "patch": {
    "edits": [
     {
@@ -104,6 +104,30 @@
        "3": 1,
        "4": 0,
        "5": 9,
+       "6": 0,
+       "7": 0,
+       "8": 0,
+       "9": 0,
+       "10": 0,
+       "11": 0,
+       "12": 0,
+       "13": 0
+      }
+     }
+    },
+    {
+     "file": "DBFilesClient\\FactionTemplate.dbc",
+     "copyRows": {
+      "match": {
+       "0": 1
+      },
+      "set": {
+       "0": 9912,
+       "1": 1,
+       "2": 0,
+       "3": 0,
+       "4": 1,
+       "5": 0,
        "6": 0,
        "7": 0,
        "8": 0,

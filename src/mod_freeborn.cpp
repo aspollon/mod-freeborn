@@ -46,6 +46,7 @@ namespace
         bool racesForAll = true;
         uint32 freebornTemplate = 9910;
         uint32 outcastTemplate = 9911;
+        uint32 friendTemplate = 9912;   // never worn: what a friend looks like to the client, see FreebornSight
         uint32 allianceTemplate = 1;    // the Human player's: friendly to the Alliance
         uint32 hordeTemplate = 2;       // the Orc player's
         int32 homeStanding = 3000;      // Friendly
@@ -662,6 +663,33 @@ public:
     }
 };
 
+// The client decides by itself whom a spell may help, by the faction templates of both, and only a friendly one will do:
+// a Freeborn is neutral to everyone, so nobody could heal it and it could heal nobody, not even in its own group (the core
+// shows members of a mixed group each other's faction, but a Freeborn's is not even friendly to itself). The realm itself
+// allows all of it. So a player, or a player's pet, is shown to the other as a friend where one of them is Freeborn: always
+// to a Freeborn, who is at war with no one, and among the cast out within their group. Nothing changes on the realm.
+class FreebornSight : public UnitScript
+{
+public:
+    FreebornSight() : UnitScript("FreebornSight", true, { UNITHOOK_ON_PATCH_VALUES_UPDATE }) { }
+
+    void OnPatchValuesUpdate(Unit const* unit, ByteBuffer& data, BuildValuesCachePosPointers& pos, Player* viewer) override
+    {
+        if (pos.UnitFieldFactionTemplatePos < 0 || !g_cfg.enable || !viewer || unit == viewer)
+            return;
+        uint32 const theirs = unit->GetFaction(), mine = viewer->GetFaction();
+        bool const outcast = theirs == g_cfg.outcastTemplate || mine == g_cfg.outcastTemplate;
+        if (!outcast && theirs != g_cfg.freebornTemplate && mine != g_cfg.freebornTemplate)
+            return;
+        Player const* owner = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!owner || owner == viewer)
+            return;
+        if (!owner->IsInSameRaidWith(viewer) && (outcast || viewer->InBattleground()))
+            return;
+        data.put(pos.UnitFieldFactionTemplatePos, g_cfg.friendTemplate);
+    }
+};
+
 class FreebornWorld : public WorldScript
 {
 public:
@@ -693,4 +721,5 @@ void Addmod_freebornScripts()
     new FreebornCommand();
     new FreebornWorld();
     new FreebornGlue();
+    new FreebornSight();
 }

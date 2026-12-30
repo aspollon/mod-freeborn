@@ -31,8 +31,8 @@ faction and its careful specification goes to Kalibros (Esteria, `docs/design/Fr
   the faction a character wears through every reset.
 - `patches/playerbots-any-side.patch` (mod-playerbots): with `Freeborn.BotsAnySide`, new random bots of any race on
   either side; bots judge enemies by the faction one wears, not by race.
-- The world SQL (two faction templates, 9910 and 9911) and the character SQL (`character_freeborn`).
-- The client: the two rows in `DBFilesClient\FactionTemplate.dbc`, `client/glue/FreebornCreate.lua` in the login
+- The world SQL (three faction templates, 9910 to 9912) and the character SQL (`character_freeborn`).
+- The client: the three rows in `DBFilesClient\FactionTemplate.dbc`, `client/glue/FreebornCreate.lua` in the login
   screen (listed in `GlueXML.toc` after `CharacterCreate.xml`) and the `Freeborn` add-on.
 - Cross-faction interaction in `worldserver.conf` (chat, channels, groups, guilds, auction house, calendar, arena).
 
