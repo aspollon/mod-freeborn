@@ -11,6 +11,7 @@
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GameGraveyard.h"
+#include "Group.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "ObjectAccessor.h"
@@ -29,6 +30,10 @@
 #include <vector>
 
 using namespace Acore::ChatCommands;
+
+#ifdef MOD_PLAYERBOTS
+namespace CoaWorld { bool IsBorrowedBot(ObjectGuid guid); }     // mod-playerbots: lent to one of its events
+#endif
 
 namespace
 {
@@ -321,6 +326,21 @@ namespace
         return !p->IsFreeborn() && p->GetTeamId(true) != Player::TeamIdForRace(p->getRace(true));
     }
 
+    // CoA made the first valleys zones of their own (Coldridge Valley, Deathknell...) that belong to nobody: everything that
+    // keeps a side's bots out of the other's land, here and in mod-playerbots, let them into those, where the guards
+    // killed them again and again. They belong to the side of the land around them.
+    bool IsStartValley(uint32 zone) { return zone >= 10138 && zone <= 10146 && zone != 10145; }   // 10145: Caverns of Time
+
+    void GiveValleysTheirSide()
+    {
+        static std::pair<uint32, uint32> const valleys[] = { { 10138, 2 }, { 10139, 2 }, { 10142, 2 }, { 10143, 2 },     // Alliance
+                                                             { 10140, 4 }, { 10141, 4 }, { 10144, 4 }, { 10146, 4 } };   // Horde
+        for (auto const& [id, team] : valleys)
+            if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(id))
+                if (!zone->team)
+                    const_cast<AreaTableEntry*>(zone)->team = team;
+    }
+
     // Land of the side a character fights: its zone says whose it is (AreaTable: 2 = Alliance, 4 = Horde).
     bool IsEnemyLand(Player* p, uint32 map, float x, float y, float z)
     {
@@ -369,32 +389,76 @@ namespace
         return uint32(wrong.size());
     }
 
+    // A hearth among the enemy is moved to one of its own side's old starts: the same place as SideStart in the
+    // mod-playerbots patch; none on map 530, which mod-playerbots keeps bots off.
+    void MendHearth(Player* p)
+    {
+        static uint8 const starts[2][3] = { { RACE_HUMAN, RACE_DWARF, RACE_NIGHTELF }, { RACE_ORC, RACE_UNDEAD_PLAYER, RACE_TAUREN } };
+        if (!IsEnemyLand(p, p->m_homebindMapId, p->m_homebindX, p->m_homebindY, p->m_homebindZ))
+            return;
+        if (std::optional<StartPlace> const at =
+                PlaceOf(starts[p->GetTeamId(true) == TEAM_ALLIANCE ? 0 : 1][p->GetGUID().GetCounter() % 3], CLASS_WARRIOR))
+            p->SetHomebind(WorldLocation(at->map, at->x, at->y, at->z, at->o), at->area);
+    }
+
+    // Bots a player leads, and those an event sent (a raid on a capital), are where they should be.
+    bool IsSentThere(Player* bot)
+    {
+#ifdef MOD_PLAYERBOTS
+        if (CoaWorld::IsBorrowedBot(bot->GetGUID()))
+            return true;
+#endif
+        if (Group* group = bot->GetGroup())
+            for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+                if (Player* member = ref->GetSource())
+                    if (!member->GetSession()->IsBot())
+                        return true;
+        return false;
+    }
+
+    // Out of the enemy's land, to its hearth. In a capital or a first valley the guards are on it at once, so there it
+    // leaves from the fight too, and risen if they were faster; looked at again until it is gone.
+    void LeaveEnemyLand(Player* p, Milliseconds in)
+    {
+        ObjectGuid const guid = p->GetGUID();
+        p->m_Events.AddEventAtOffset([guid]()
+        {
+            Player* bot = ObjectAccessor::FindPlayer(guid);
+            if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->GetMap()->Instanceable() ||
+                !IsEnemyLand(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+                return;
+            AreaTableEntry const* zone = sAreaTableStore.LookupEntry(bot->GetZoneId());
+            bool const guarded = zone && ((zone->flags & AREA_FLAG_CAPITAL) || IsStartValley(zone->ID));
+            if (IsSentThere(bot) || bot->IsInFlight() || bot->GetTransport())
+            {
+                if (guarded)
+                    LeaveEnemyLand(bot, 20s);
+                return;
+            }
+            if (!guarded && (!bot->IsAlive() || bot->IsInCombat()))
+                return;
+            if (!bot->IsAlive())
+            {
+                bot->ResurrectPlayer(0.5f);
+                bot->SpawnCorpseBones();
+            }
+            MendHearth(bot);
+            LOG_INFO("module", "Freeborn: bot {} (race {}, level {}, {}) was in {}, its enemies' land: sent home.", bot->GetName(),
+                     bot->getRace(true), bot->GetLevel(), bot->GetTeamId(true) == TEAM_ALLIANCE ? "Alliance" : "Horde",
+                     zone ? zone->area_name[0] : "?");
+            bot->CombatStop(true);
+            bot->TeleportTo(bot->m_homebindMapId, bot->m_homebindX, bot->m_homebindY, bot->m_homebindZ, bot->GetOrientation());
+        }, in);
+    }
+
     // A random bot is made by mod-playerbots, not on the creation screen: one of the other side's people had its race's
     // standing (the guards of its own side's cities hated it, it fought them and the city was "under attack") and its
     // race's start for a hearth (it lived among its enemies). Both are put right at login, for bots made long ago too.
     void SettleBot(Player* p)
     {
-        TeamId const side = p->GetTeamId(true);
         MendStanding(p);
-
-        // the same place as SideStart in the mod-playerbots patch; none on map 530, which mod-playerbots keeps bots off
-        static uint8 const starts[2][3] = { { RACE_HUMAN, RACE_DWARF, RACE_NIGHTELF }, { RACE_ORC, RACE_UNDEAD_PLAYER, RACE_TAUREN } };
-        std::optional<StartPlace> const at =
-            PlaceOf(starts[side == TEAM_ALLIANCE ? 0 : 1][p->GetGUID().GetCounter() % 3], CLASS_WARRIOR);
-        if (at && IsEnemyLand(p, p->m_homebindMapId, p->m_homebindX, p->m_homebindY, p->m_homebindZ))
-            p->SetHomebind(WorldLocation(at->map, at->x, at->y, at->z, at->o), at->area);
-
-        // once the login is over: out of the enemy's land, to its hearth
-        ObjectGuid const guid = p->GetGUID();
-        p->m_Events.AddEventAtOffset([guid]()
-        {
-            Player* bot = ObjectAccessor::FindPlayer(guid);
-            if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive() || bot->IsInCombat() || bot->GetGroup() ||
-                bot->IsInFlight() || bot->GetTransport() || bot->GetMap()->Instanceable() ||
-                !IsEnemyLand(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
-                return;
-            bot->TeleportTo(bot->m_homebindMapId, bot->m_homebindX, bot->m_homebindY, bot->m_homebindZ, bot->GetOrientation());
-        }, 3s);
+        MendHearth(p);
+        LeaveEnemyLand(p, 1s);
     }
 
     // The cross-faction battlegrounds put everyone who plays for its own side, and everyone who leaves, back into its
@@ -605,10 +669,16 @@ public:
     }
 
     // the cast out are always open to a fight, outside sanctuaries
-    void OnPlayerUpdateZone(Player* p, uint32 /*newZone*/, uint32 newArea) override
+    void OnPlayerUpdateZone(Player* p, uint32 newZone, uint32 newArea) override
     {
         if (g_cfg.enable)
             KeepFaction(p);
+        // a bot that came into the other side's capital or first valley, whatever brought it there
+        if (g_cfg.enable && p->GetSession()->IsBot() && !p->IsFreeborn())
+            if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(newZone))
+                if (((zone->flags & AREA_FLAG_CAPITAL) || IsStartValley(newZone)) &&
+                    zone->team == (p->GetTeamId(true) == TEAM_ALLIANCE ? 4u : 2u))
+                    LeaveEnemyLand(p, 2s);
         if (p->GetFreeborn() != 2)
             return;
         AreaTableEntry const* area = sAreaTableStore.LookupEntry(newArea);
@@ -846,6 +916,8 @@ public:
 
     void OnStartup() override
     {
+        if (g_cfg.enable)
+            GiveValleysTheirSide();
         // bots deleted in bulk leave their way behind, and the next character with their number would take it
         CharacterDatabase.Execute("DELETE f FROM `character_freeborn` f LEFT JOIN `characters` c ON c.`guid` = f.`guid` WHERE c.`guid` IS NULL");
         if (g_cfg.enable && (!sFactionTemplateStore.LookupEntry(g_cfg.freebornTemplate) || !sFactionTemplateStore.LookupEntry(g_cfg.outcastTemplate)))
