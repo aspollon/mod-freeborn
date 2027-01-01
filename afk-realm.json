@@ -12,6 +12,12 @@
    "target": "mod-playerbots",
    "file": "patches/playerbots-any-side.patch",
    "why": "With Freeborn.BotsAnySide, new random bots may be of any race on either side, custom races included. Bots judge who opposes them by the faction one wears, not by race: an Alliance tauren is no enemy of the Alliance, and a Freeborn is no enemy of anyone."
+  },
+  {
+   "name": "Bot guilds and teams by the side one walks with",
+   "target": "mod-playerbots",
+   "file": "patches/playerbots-side-of-character.patch",
+   "why": "Where mod-playerbots asks for the side of a character that is not online (guilds, arena teams, who logs in), it asked the race: an Orc of the Alliance was put into a Horde guild and sent to its members. It now asks the side the character walks with."
   }
  ],
  "settings": [

@@ -1,0 +1,178 @@
+diff --git a/src/Ai/Coa/World/CoaWorldGuildPresence.cpp b/src/Ai/Coa/World/CoaWorldGuildPresence.cpp
+index b54018ff..b32ff89e 100644
+--- a/src/Ai/Coa/World/CoaWorldGuildPresence.cpp
++++ b/src/Ai/Coa/World/CoaWorldGuildPresence.cpp
+@@ -36,6 +36,7 @@
+ #include "PlayerbotFactory.h"
+ #include "World.h"
+ #include "DatabaseEnv.h"
++#include "FreebornSide.h"
+ #include "ObjectAccessor.h"
+ #include "Player.h"
+ #include "PlayerbotAI.h"
+@@ -261,7 +262,7 @@ void Swap()
+             uint32 const in = g.members[i].first;
+             if (sRandomPlayerbotMgr.IsRandomBot(in))
+                 continue;  // already on its way
+-            TeamId const team = Player::TeamIdForRace(g.races[i]);
++            TeamId const team = SideOfCharacter(in, g.races[i]);
+             auto const out = std::find_if(leavers.begin(), leavers.end(),
+                                           [team](Player* bot) { return bot->GetTeamId(true) == team; });
+             if (out == leavers.end())
+diff --git a/src/Ai/Coa/World/CoaWorldPvpRegulars.cpp b/src/Ai/Coa/World/CoaWorldPvpRegulars.cpp
+index 22ff4526..17831c59 100644
+--- a/src/Ai/Coa/World/CoaWorldPvpRegulars.cpp
++++ b/src/Ai/Coa/World/CoaWorldPvpRegulars.cpp
+@@ -19,6 +19,7 @@
+ #include "Config.h"
+ #include "DBCStores.h"
+ #include "DatabaseEnv.h"
++#include "FreebornSide.h"
+ #include "Log.h"
+ #include "Player.h"
+ #include "Playerbots.h"
+@@ -75,7 +76,7 @@ void PickRegulars()
+             Field* fields = result->Fetch();
+             if (loginAccounts.contains(fields[1].Get<uint32>()))
+                 all.push_back({ fields[0].Get<uint32>(),
+-                                uint8(Player::TeamIdForRace(fields[2].Get<uint8>()) == TEAM_ALLIANCE ? 0 : 1),
++                                uint8(SideOfCharacter(fields[0].Get<uint32>(), fields[2].Get<uint8>()) == TEAM_ALLIANCE ? 0 : 1),
+                                 fields[3].Get<uint8>() });
+         } while (result->NextRow());
+     std::vector<uint32> const chosen = Rules::Pick(all, pct);
+diff --git a/src/Bot/Factory/RandomPlayerbotFactory.cpp b/src/Bot/Factory/RandomPlayerbotFactory.cpp
+index 671ba6a0..d7827978 100644
+--- a/src/Bot/Factory/RandomPlayerbotFactory.cpp
++++ b/src/Bot/Factory/RandomPlayerbotFactory.cpp
+@@ -19,6 +19,7 @@
+ #include "Config.h"
+ #include "Player.h"
+ #include "DatabaseEnv.h"
++#include "FreebornSide.h"
+ #include "Log.h"
+ #include "PlayerbotAI.h"
+ #include "PlayerbotAIConfig.h"
+@@ -1238,7 +1239,7 @@ void RandomPlayerbotFactory::PassArenaTeams(ObjectGuid deleted)
+ static TeamId SideOf(ArenaTeam* team)
+ {
+     CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(team->GetCaptain());
+-    return entry ? Player::TeamIdForRace(entry->Race) : TEAM_NEUTRAL;
++    return entry ? SideOfCharacter(team->GetCaptain().GetCounter(), entry->Race) : TEAM_NEUTRAL;
+ }
+ 
+ // The bots' teams as CoaArenaRules::PlanOf takes them, in the order of ARENA_FORMATS. teams: the same, for the caller.
+diff --git a/src/Bot/FreebornSide.h b/src/Bot/FreebornSide.h
+new file mode 100644
+index 00000000..4e2d5d29
+--- /dev/null
++++ b/src/Bot/FreebornSide.h
+@@ -0,0 +1,40 @@
++/*
++ * mod-freeborn: the side a character stands on, online or not. Its race does not tell: an Orc may walk with the Alliance.
++ */
++
++#ifndef FREEBORN_SIDE_H
++#define FREEBORN_SIDE_H
++
++#include "DatabaseEnv.h"
++#include "ObjectAccessor.h"
++#include "Player.h"
++
++#include <ctime>
++#include <mutex>
++#include <unordered_map>
++
++inline TeamId SideOfCharacter(uint32 guid, uint8 race)
++{
++    if (Player* player = ObjectAccessor::FindPlayerByLowGUID(guid))
++        return player->GetTeamId(true);
++
++    // the few who walk with the other side, read again every five minutes
++    static std::mutex lock;
++    static std::unordered_map<uint32, uint8> ways;
++    static time_t readAt = 0;
++    std::lock_guard<std::mutex> guard(lock);
++    time_t const now = time(nullptr);
++    if (now - readAt > 300)
++    {
++        readAt = now;
++        ways.clear();
++        if (QueryResult result = CharacterDatabase.Query("SELECT `guid`, `way` FROM `character_freeborn` WHERE `way` IN (1, 2)"))
++            do
++                ways[result->Fetch()[0].Get<uint32>()] = result->Fetch()[1].Get<uint8>();
++            while (result->NextRow());
++    }
++    auto const it = ways.find(guid);
++    return it == ways.end() ? Player::TeamIdForRace(race) : it->second == 1 ? TEAM_ALLIANCE : TEAM_HORDE;
++}
++
++#endif
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+index 4bf9eba1..493cd99e 100644
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -55,6 +55,7 @@
+ #include "DBCStores.h"
+ #include "DBCStructure.h"
+ #include "DatabaseEnv.h"
++#include "FreebornSide.h"
+ #include "Define.h"
+ #include "FleeManager.h"
+ #include "GridNotifiers.h"
+@@ -1026,7 +1027,7 @@ uint32 RandomPlayerbotMgr::AddRandomBots()
+             std::vector<CoaLongAbsentRules::Candidate> candidates;
+             candidates.reserve(allCharacters.size());
+             for (CharacterInfo const& info : allCharacters)
+-                candidates.push_back({CoaLongAbsentRules::GroupOf(IsAlliance(info.rRace), info.level), info.absence,
++                candidates.push_back({CoaLongAbsentRules::GroupOf(SideOfCharacter(info.guid, info.rRace) == TEAM_ALLIANCE, info.level), info.absence,
+                                       mayBeDrawn(info), guarded.contains(info.guid)});
+             std::vector<bool> ahead;
+             std::vector<std::size_t> const order = CoaLongAbsentRules::Order(candidates, startShares, ahead);
+@@ -1072,7 +1073,7 @@ uint32 RandomPlayerbotMgr::AddRandomBots()
+             if (!CoaBotRaces::Allowed(charInfo.rRace))
+                 continue;
+ 
+-            if (IsAlliance(charInfo.rRace))
++            if (SideOfCharacter(charInfo.guid, charInfo.rRace) == TEAM_ALLIANCE)
+                 allianceChars.push_back(charInfo);
+ 
+             else
+@@ -1099,7 +1100,7 @@ uint32 RandomPlayerbotMgr::AddRandomBots()
+             if (startDraw)
+             {
+                 CoaLongAbsentRules::Share& share =
+-                    startShares[CoaLongAbsentRules::GroupOf(IsAlliance(charInfo.rRace), charInfo.level)];
++                    startShares[CoaLongAbsentRules::GroupOf(SideOfCharacter(charInfo.guid, charInfo.rRace) == TEAM_ALLIANCE, charInfo.level)];
+                 ++share.drawn;
+                 share.ahead += charInfo.ahead ? 1 : 0;
+                 longAbsentBack += charInfo.absence ? 1 : 0;
+@@ -3470,7 +3471,7 @@ void RandomPlayerbotMgr::KeepArenaTeamsOnline()
+                     break;
+                 if (ObjectAccessor::FindConnectedPlayer(guid) || currentBots.contains(low) || !character ||
+                     CoaWorldIsBotHeld(low) || !sPlayerbotAIConfig.IsInRandomAccountList(character->AccountId) ||
+-                    !makeRoom(Player::TeamIdForRace(character->Race)))
++                    !makeRoom(SideOfCharacter(low, character->Race)))
+                     continue;
+ 
+                 SetEventValue(low, "add", 1, sPlayerbotAIConfig.permanentlyInWorldTime);
+diff --git a/src/Mgr/Guild/PlayerbotGuildMgr.cpp b/src/Mgr/Guild/PlayerbotGuildMgr.cpp
+index 2ebcf570..8d6898c7 100644
+--- a/src/Mgr/Guild/PlayerbotGuildMgr.cpp
++++ b/src/Mgr/Guild/PlayerbotGuildMgr.cpp
+@@ -11,6 +11,7 @@
+ #include "CoaWorldGuilds.h"  // CoA World: CoaWorldGuildSideMayCreate
+ #include "CharacterCache.h"
+ #include "DatabaseEnv.h"
++#include "FreebornSide.h"
+ #include "Guild.h"
+ #include "GuildMgr.h"
+ #include "Player.h"
+@@ -251,7 +252,7 @@ void PlayerbotGuildMgr::ValidateGuildCache()
+         CharacterCacheEntry const* leaderEntry = sCharacterCache->GetCharacterCacheByGuid(leaderGuid);
+         uint32 leaderAccount = leaderEntry->AccountId;
+         cache.hasRealPlayer = !(sPlayerbotAIConfig.IsInRandomAccountList(leaderAccount));
+-        cache.faction = Player::TeamIdForRace(leaderEntry->Race);
++        cache.faction = SideOfCharacter(leaderGuid.GetCounter(), leaderEntry->Race);
+         if (cache.memberCount == 0)
+             cache.status = 0; // empty
+         else if (cache.memberCount < cache.maxMembers)

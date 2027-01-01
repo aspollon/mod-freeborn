@@ -29,6 +29,8 @@ faction and its careful specification goes to Kalibros (Esteria, `docs/design/Fr
 - `patches/core-freeborn.patch` on the core: keeps the chosen side and the Freeborn state per character, makes
   side-wide race masks (quests, items) follow the side, lets a Freeborn take both sides' content and standing, and keeps
   the faction a character wears through every reset.
+- `patches/playerbots-side-of-character.patch` (mod-playerbots): guilds, arena teams and logins count a bot by the side it
+  walks with, not by its race.
 - `patches/playerbots-any-side.patch` (mod-playerbots): with `Freeborn.BotsAnySide`, new random bots of any race on
   either side; bots judge enemies by the faction one wears, not by race.
   A bot on the other side starts, lives and comes home on that side, and has that side's standing; bots made before

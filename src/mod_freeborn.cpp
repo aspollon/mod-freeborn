@@ -195,6 +195,30 @@ namespace
         rm.SendStates();
     }
 
+    // The game's own factions first: where a later one (CoA's) shares a reputation row, theirs is the standing shown.
+    std::vector<FactionEntry const*> OwnFactionsFirst()
+    {
+        std::vector<FactionEntry const*> order(sFactionStore.begin(), sFactionStore.end());
+        std::stable_partition(order.begin(), order.end(), [](FactionEntry const* f) { return f->ID < 1300; });
+        return order;
+    }
+
+    // No spillover onto the neighbours. mod-cfbg refuses one AV army per race and pours the amount into the other
+    // (Frostwolf stayed Hated): those two, and anything refused, are written straight into the row.
+    void SetStanding(Player* p, FactionEntry const* f, int32 standing)
+    {
+        ReputationMgr& rm = p->GetReputationMgr();
+        bool const army = f->ID == 729 || f->ID == 730;
+        if (army || !rm.SetOneFactionReputation(f, float(standing), false))
+            if (FactionState* st = const_cast<FactionState*>(rm.GetState(f)))
+            {
+                st->Standing = standing - ReputationMgr::GetBaseReputation(f, p->getRaceMask(), p->getClassMask());
+                st->needSend = true;
+                st->needSave = true;
+            }
+        rm.SetAtWar(f->reputationListID, standing < -3000);
+    }
+
     void SeedStanding(Player* p, uint8 way)
     {
         if (way == WAY_RACE)
@@ -206,9 +230,7 @@ namespace
         uint32 set = 0;
         std::unordered_set<uint32> done;
         ShowPeoples(p);   // first: the game refuses to make peace with a faction it keeps hidden
-        // the game's own factions first: where a later one shares their reputation row, theirs is the standing shown
-        std::vector<FactionEntry const*> order(sFactionStore.begin(), sFactionStore.end());
-        std::stable_partition(order.begin(), order.end(), [](FactionEntry const* f) { return f->ID < 1300; });
+        std::vector<FactionEntry const*> const order = OwnFactionsFirst();
         for (FactionEntry const* f : order)
         {
             bool const leaning = IsRaceLeaning(f);
@@ -239,17 +261,7 @@ namespace
                         standing = std::max(standing, g_cfg.homeStanding);
                     break;
             }
-            // no spillover onto the neighbours. mod-cfbg refuses one AV army per race and pours the amount into the
-            // other (Frostwolf stayed Hated): those two, and anything refused, are written straight into the row
-            bool const army = f->ID == 729 || f->ID == 730;
-            if (army || !rm.SetOneFactionReputation(f, float(standing), false))
-                if (FactionState* st = const_cast<FactionState*>(rm.GetState(f)))
-                {
-                    st->Standing = standing - ReputationMgr::GetBaseReputation(f, p->getRaceMask(), p->getClassMask());
-                    st->needSend = true;
-                    st->needSave = true;
-                }
-            rm.SetAtWar(f->reputationListID, standing < -3000);
+            SetStanding(p, f, standing);
             ++set;
         }
         rm.SendStates();
@@ -316,15 +328,54 @@ namespace
         return zone && zone->team == (p->GetTeamId(true) == TEAM_ALLIANCE ? 4u : 2u);
     }
 
-    // A random bot of the other side's people is made by mod-playerbots, not on the creation screen: it had its race's
+    // What every bot needs of the peoples, whatever its race: its own side's at least neutral and at peace, the other side's
+    // hostile. A standing is kept as a distance from the race's start and the war flag as it was last saved, so a bot made
+    // while a race's row was wrong (the added races, for a while) stayed at war with its own city for good: it fought the
+    // guards there, and those of its side who stood by. The home an Orc of the Alliance kept was the other half: welcome in
+    // both sides' cities, an enemy to everyone in one of them. A player's own standing is never touched.
+    uint32 MendStanding(Player* p)
+    {
+        static std::vector<FactionEntry const*> const peoples = []
+        {
+            std::vector<FactionEntry const*> list;
+            std::unordered_set<int32> rows;
+            for (FactionEntry const* f : OwnFactionsFirst())
+                if (f->CanHaveReputation() && IsPeoples(f) && rows.insert(f->reputationListID).second)
+                    list.push_back(f);
+            return list;
+        }();
+        ReputationMgr& rm = p->GetReputationMgr();
+        uint32 const native = RaceMaskOfSide(p->GetTeamId(true));
+        std::vector<std::pair<FactionEntry const*, int32>> wrong;
+        for (FactionEntry const* f : peoples)
+        {
+            if (!rm.GetState(f))
+                continue;
+            int32 const should = ReputationMgr::GetBaseReputation(f, native, p->getClassMask());
+            bool const enemy = should < -3000;
+            ReputationRank const now = rm.GetRank(f);
+            if (enemy ? now > REP_HOSTILE : should >= 0 && now < REP_NEUTRAL)
+                wrong.push_back({ f, should });
+            else if (!enemy && should >= 0 && rm.IsAtWar(f))
+                wrong.push_back({ f, rm.GetReputation(f) });
+        }
+        if (wrong.empty())
+            return 0;
+        ShowPeoples(p);   // first: the game refuses to make peace with a faction it keeps hidden
+        for (auto const& [f, standing] : wrong)
+            SetStanding(p, f, standing);
+        LOG_DEBUG("module", "Freeborn: bot {} (race {}) - standing with {} peoples put right, the first {}.", p->GetName(),
+                  p->getRace(true), wrong.size(), wrong.front().first->name[0]);
+        return uint32(wrong.size());
+    }
+
+    // A random bot is made by mod-playerbots, not on the creation screen: one of the other side's people had its race's
     // standing (the guards of its own side's cities hated it, it fought them and the city was "under attack") and its
     // race's start for a hearth (it lived among its enemies). Both are put right at login, for bots made long ago too.
     void SettleBot(Player* p)
     {
         TeamId const side = p->GetTeamId(true);
-        FactionEntry const* capital = sFactionStore.LookupEntry(side == TEAM_ALLIANCE ? 72 : 76);   // Stormwind, Orgrimmar
-        if (capital && p->GetReputationMgr().GetRank(capital) <= REP_HOSTILE)
-            SeedStanding(p, side == TEAM_ALLIANCE ? WAY_ALLIANCE : WAY_HORDE);
+        MendStanding(p);
 
         // the same place as SideStart in the mod-playerbots patch; none on map 530, which mod-playerbots keeps bots off
         static uint8 const starts[2][3] = { { RACE_HUMAN, RACE_DWARF, RACE_NIGHTELF }, { RACE_ORC, RACE_UNDEAD_PLAYER, RACE_TAUREN } };
@@ -355,11 +406,19 @@ namespace
             return;
         if (p->IsGameMaster() || p->IsCharmed() || p->HasAuraType(SPELL_AURA_MOD_FACTION))
             return;
+        // a dungeon run by a mixed group has everyone wear its leader's side
+        if (!p->InBattleground() && p->GetMap()->Instanceable())
+            return;
         uint32 worn = 0;
         if (p->IsFreeborn())
             worn = p->GetFreeborn() == 1 ? g_cfg.freebornTemplate : g_cfg.outcastTemplate;
         else if (OnOtherSide(p))
             worn = p->GetTeamId(true) == TEAM_ALLIANCE ? g_cfg.allianceTemplate : g_cfg.hordeTemplate;
+        // a bot of its race's own side too: left in the other's colours by a battleground or a mixed dungeon, it was fair
+        // game in its own city
+        else if (p->GetSession()->IsBot())
+            if (ChrRacesEntry const* race = sChrRacesStore.LookupEntry(p->getRace(true)))
+                worn = race->FactionID;
         if (worn && p->GetFaction() != worn)
             p->SetFactionForRace(p->getRace(true));
     }
@@ -521,8 +580,18 @@ public:
     {
         if (g_cfg.enable && (p->IsFreeborn() || p->GetTeamId(true) != Player::TeamIdForRace(p->getRace(true))))
             ShowPeoples(p);
-        if (g_cfg.enable && p->GetSession()->IsBot() && OnOtherSide(p))
+        if (g_cfg.enable && p->GetSession()->IsBot() && !p->IsFreeborn())
             SettleBot(p);
+        // a Freeborn just begun that a people still hates never got its standing (a realm half built when it was made):
+        // nobody gives it a quest. So early it cannot have earned that itself.
+        if (g_cfg.enable && p->GetFreeborn() == 1 && p->GetLevel() <= 5)
+            for (uint32 id : { 72u, 47u, 69u, 76u, 81u, 68u, 530u, 911u, 930u })
+                if (FactionEntry const* f = sFactionStore.LookupEntry(id))
+                    if (p->GetReputationMgr().GetRank(f) <= REP_UNFRIENDLY)
+                    {
+                        SeedStanding(p, WAY_FREEBORN);
+                        break;
+                    }
         if (!p->GetSession()->IsBot() && CanStillChoose(p))
             Whisper(p, std::string("FB\tCHOOSE\t") + (g_cfg.racesForAll ? "1" : "0") + "\t" +
                        (Player::TeamIdForRace(p->getRace(true)) == TEAM_HORDE ? "H" : "A"));
@@ -777,6 +846,8 @@ public:
 
     void OnStartup() override
     {
+        // bots deleted in bulk leave their way behind, and the next character with their number would take it
+        CharacterDatabase.Execute("DELETE f FROM `character_freeborn` f LEFT JOIN `characters` c ON c.`guid` = f.`guid` WHERE c.`guid` IS NULL");
         if (g_cfg.enable && (!sFactionTemplateStore.LookupEntry(g_cfg.freebornTemplate) || !sFactionTemplateStore.LookupEntry(g_cfg.outcastTemplate)))
             LOG_ERROR("module", "Freeborn: faction templates {} and {} are missing; is the module's world SQL applied?",
                       g_cfg.freebornTemplate, g_cfg.outcastTemplate);

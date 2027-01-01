@@ -1,5 +1,5 @@
 diff --git a/src/server/game/Conditions/ConditionMgr.cpp b/src/server/game/Conditions/ConditionMgr.cpp
-index fdd00e8e2..6d47a29e3 100644
+index fdd00e8e2..70e33ea47 100644
 --- a/src/server/game/Conditions/ConditionMgr.cpp
 +++ b/src/server/game/Conditions/ConditionMgr.cpp
 @@ -124,7 +124,7 @@ bool Condition::Meets(ConditionSourceInfo& sourceInfo)
@@ -11,6 +11,17 @@ index fdd00e8e2..6d47a29e3 100644
              }
          }
          break;
+@@ -139,6 +139,10 @@ bool Condition::Meets(ConditionSourceInfo& sourceInfo)
+     {
+         if (Unit* unit = object->ToUnit())
+             condMeets = unit->getRaceMask() & ConditionValue1;
++        // quests and gossip meant for a side's races follow the side a character walks with, as the quests' own masks do
++        if (!condMeets && !NegativeCondition && (SourceType == CONDITION_SOURCE_TYPE_QUEST_AVAILABLE || SourceType == CONDITION_SOURCE_TYPE_GOSSIP_MENU_OPTION))
++            if (Player* player = object->ToPlayer())
++                condMeets = player->MatchesRaceMask(ConditionValue1);
+         break;
+     }
+     case CONDITION_GENDER:
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
 index fd8c40e9a..b3420beeb 100644
 --- a/src/server/game/Entities/Player/Player.cpp
