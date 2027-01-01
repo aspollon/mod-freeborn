@@ -224,14 +224,26 @@ namespace
         rm.SetAtWar(f->reputationListID, standing < -3000);
     }
 
+    // Who walks with a side is at least Friendly with all its peoples and hated by all of the other's, whatever its race:
+    // a dwarf of the Horde is an enemy in Ironforge as every orc is. What belongs to neither side stays as a native has it.
+    struct SideStart { int32 standing; bool own; bool enemy; };
+
+    SideStart StartWith(FactionEntry const* f, TeamId side, uint32 classMask)
+    {
+        int32 const native = ReputationMgr::GetBaseReputation(f, RaceMaskOfSide(side), classMask);
+        int32 const other = ReputationMgr::GetBaseReputation(f, RaceMaskOfSide(side == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE), classMask);
+        bool const enemy = native < -3000;
+        bool const own = !enemy && other < -3000 && !IsRaceLeaning(f);
+        return { own ? std::max(native, g_cfg.homeStanding) : native, own, enemy };
+    }
+
     void SeedStanding(Player* p, uint8 way)
     {
         if (way == WAY_RACE)
             return;
         ReputationMgr& rm = p->GetReputationMgr();
-        FactionEntry const* home = Home(p);
-        TeamId const raceTeam = Player::TeamIdForRace(p->getRace(true));
-        uint32 const sideMask = way == WAY_ALLIANCE ? RaceMaskOfSide(TEAM_ALLIANCE) : RaceMaskOfSide(TEAM_HORDE);
+        TeamId const side = way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE;
+        bool const native = side == Player::TeamIdForRace(p->getRace(true));
         uint32 set = 0;
         std::unordered_set<uint32> done;
         ShowPeoples(p);   // first: the game refuses to make peace with a faction it keeps hidden
@@ -259,12 +271,17 @@ namespace
                     standing = g_cfg.outcastStanding;
                     break;
                 default:
-                    if ((way == WAY_ALLIANCE ? TEAM_ALLIANCE : TEAM_HORDE) == raceTeam)
-                        continue;   // a native: the game's own start
-                    standing = ReputationMgr::GetBaseReputation(f, sideMask, p->getClassMask());
-                    if (f == home)
-                        standing = std::max(standing, g_cfg.homeStanding);
+                {
+                    SideStart const start = StartWith(f, side, p->getClassMask());
+                    standing = start.standing;
+                    if (native)     // its race's own start, where that is the better one
+                    {
+                        if (!start.own)
+                            continue;
+                        standing = std::max(standing, ReputationMgr::GetBaseReputation(f, p->getRaceMask(), p->getClassMask()));
+                    }
                     break;
+                }
             }
             SetStanding(p, f, standing);
             ++set;
@@ -348,11 +365,10 @@ namespace
         return zone && zone->team == (p->GetTeamId(true) == TEAM_ALLIANCE ? 4u : 2u);
     }
 
-    // What every bot needs of the peoples, whatever its race: its own side's at least neutral and at peace, the other side's
-    // hostile. A standing is kept as a distance from the race's start and the war flag as it was last saved, so a bot made
-    // while a race's row was wrong (the added races, for a while) stayed at war with its own city for good: it fought the
-    // guards there, and those of its side who stood by. The home an Orc of the Alliance kept was the other half: welcome in
-    // both sides' cities, an enemy to everyone in one of them. A player's own standing is never touched.
+    // The standings that do not fit the side one walks with, put right. A standing is kept as a distance from the race's
+    // start and the war flag as it was last saved, so a bot made while a race's row was wrong (the added races, for a
+    // while) stayed at war with its own city for good. A bot gets what its side has; a player only what it never touched:
+    // a standing it earned or lost stays its own.
     uint32 MendStanding(Player* p)
     {
         static std::vector<FactionEntry const*> const peoples = []
@@ -365,26 +381,35 @@ namespace
             return list;
         }();
         ReputationMgr& rm = p->GetReputationMgr();
-        uint32 const native = RaceMaskOfSide(p->GetTeamId(true));
+        TeamId const side = p->GetTeamId(true);
+        bool const bot = p->GetSession()->IsBot();
+        FactionEntry const* home = bot ? nullptr : Home(p);
         std::vector<std::pair<FactionEntry const*, int32>> wrong;
         for (FactionEntry const* f : peoples)
         {
             if (!rm.GetState(f))
                 continue;
-            int32 const should = ReputationMgr::GetBaseReputation(f, native, p->getClassMask());
-            bool const enemy = should < -3000;
-            ReputationRank const now = rm.GetRank(f);
-            if (enemy ? now > REP_HOSTILE : should >= 0 && now < REP_NEUTRAL)
-                wrong.push_back({ f, should });
-            else if (!enemy && should >= 0 && rm.IsAtWar(f))
-                wrong.push_back({ f, rm.GetReputation(f) });
+            SideStart const start = StartWith(f, side, p->getClassMask());
+            int32 const now = rm.GetReputation(f);
+            if (start.own)
+            {
+                bool const untouched = !rm.GetState(f)->Standing ||
+                                       now == ReputationMgr::GetBaseReputation(f, RaceMaskOfSide(side), p->getClassMask());
+                if (now < start.standing && (bot || untouched))
+                    wrong.push_back({ f, start.standing });
+                else if (now >= 0 && rm.IsAtWar(f) && bot)
+                    wrong.push_back({ f, now });
+            }
+            // welcome among its race's old people, as this module once had it: exactly what it was given, nothing earned
+            else if (start.enemy && now >= -3000 && (bot || (f == home && now == g_cfg.homeStanding)))
+                wrong.push_back({ f, start.standing });
         }
         if (wrong.empty())
             return 0;
         ShowPeoples(p);   // first: the game refuses to make peace with a faction it keeps hidden
         for (auto const& [f, standing] : wrong)
             SetStanding(p, f, standing);
-        LOG_DEBUG("module", "Freeborn: bot {} (race {}) - standing with {} peoples put right, the first {}.", p->GetName(),
+        LOG_DEBUG("module", "Freeborn: {} (race {}) - standing with {} peoples put right, the first {}.", p->GetName(),
                   p->getRace(true), wrong.size(), wrong.front().first->name[0]);
         return uint32(wrong.size());
     }
@@ -646,6 +671,9 @@ public:
             ShowPeoples(p);
         if (g_cfg.enable && p->GetSession()->IsBot() && !p->IsFreeborn())
             SettleBot(p);
+        else if (g_cfg.enable && !p->GetSession()->IsBot())
+            if (uint8 const way = LoadWay(p->GetGUID().GetCounter()); way == WAY_ALLIANCE || way == WAY_HORDE)
+                MendStanding(p);
         // a Freeborn just begun that a people still hates never got its standing (a realm half built when it was made):
         // nobody gives it a quest. So early it cannot have earned that itself.
         if (g_cfg.enable && p->GetFreeborn() == 1 && p->GetLevel() <= 5)

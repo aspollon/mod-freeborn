@@ -8,8 +8,8 @@ ways:
 
 | Way | Who | Standing at the start | Other players |
 | --- | --- | --- | --- |
-| Alliance | any race | as an Alliance native, home people at least Friendly | at war with the Horde |
-| Horde | any race | as a Horde native, home people at least Friendly | at war with the Alliance |
+| Alliance | any race | at least Friendly with every Alliance people, hated by every Horde one | at war with the Horde |
+| Horde | any race | at least Friendly with every Horde people, hated by every Alliance one | at war with the Alliance |
 | Freeborn | any race | every people Friendly, its own race's included | at war with no one |
 | Freeborn, cast out (hardcore) | any race | every people Hostile: guards attack on sight | open to a fight outside sanctuaries |
 

@@ -41,7 +41,8 @@ Freeborn.FreebornStanding = 3000
 
 #
 #    Freeborn.HomeStanding
-#        Description: The least a character who joins the other side starts with at its race's home (3000 = Friendly).
+#        Description: The least a character starts with at every people of the side it chose, whatever its race (3000 =
+#                     Friendly). The peoples of the other side hate it, its race's own among them.
 #        Default:     3000
 #
 Freeborn.HomeStanding = 3000
