@@ -177,6 +177,14 @@ namespace
     // Starting standing with the peoples for a way.
     // The game hides the other side's peoples from a race for good (FACTION_FLAG_INVISIBLE_FORCED, again at every
     // login); one who walks another way must see them, or the standings meant to guide them never show.
+    // The whole list with its war flags: a change of standing alone (SendStates) does not carry them, and a client that
+    // believes it is at war shows the sword over a friendly auctioneer and attacks instead of talking.
+    void TellStandings(Player* p)
+    {
+        if (!p->GetSession()->IsBot())
+            p->GetReputationMgr().SendInitialReputations();
+    }
+
     void ShowPeoples(Player* p)
     {
         ReputationMgr& rm = p->GetReputationMgr();
@@ -197,7 +205,7 @@ namespace
             // at war only with those who hate you: the game's race-based war flags would close every other door
             rm.SetAtWar(f->reputationListID, rm.GetReputation(f) < -3000);
         }
-        rm.SendStates();
+        TellStandings(p);
     }
 
     // The game's own factions first: where a later one (CoA's) shares a reputation row, theirs is the standing shown.
@@ -286,7 +294,7 @@ namespace
             SetStanding(p, f, standing);
             ++set;
         }
-        rm.SendStates();
+        TellStandings(p);
         if (p->GetSession()->IsBot())
             LOG_DEBUG("module", "Freeborn: bot {} - standing set with {} peoples for the way {}.", p->GetName(), set, WayName(way));
         else
@@ -409,6 +417,7 @@ namespace
         ShowPeoples(p);   // first: the game refuses to make peace with a faction it keeps hidden
         for (auto const& [f, standing] : wrong)
             SetStanding(p, f, standing);
+        TellStandings(p);
         LOG_DEBUG("module", "Freeborn: {} (race {}) - standing with {} peoples put right, the first {}.", p->GetName(),
                   p->getRace(true), wrong.size(), wrong.front().first->name[0]);
         return uint32(wrong.size());
@@ -613,7 +622,7 @@ class FreebornPlayer : public PlayerScript
 public:
     FreebornPlayer() : PlayerScript("FreebornPlayer", {
         PLAYERHOOK_ON_LOAD_FROM_DB, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_UPDATE_ZONE, PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD,
-        PLAYERHOOK_ON_CREATE, PLAYERHOOK_ON_FIRST_LOGIN, PLAYERHOOK_ON_DELETE }) { }
+        PLAYERHOOK_ON_SEND_INITIAL_PACKETS_BEFORE_ADD_TO_MAP, PLAYERHOOK_ON_CREATE, PLAYERHOOK_ON_FIRST_LOGIN, PLAYERHOOK_ON_DELETE }) { }
 
     // a deleted character takes its way with it
     void OnPlayerDelete(ObjectGuid guid, uint32 /*accountId*/) override
@@ -665,6 +674,16 @@ public:
     }
 
     // a fresh character is asked for its way (the Freeborn add-on opens its window); "1" = any race may join either side
+    // The game reads the saved war flags only for peoples its race may see, so at every login a Freeborn was at war again
+    // with the other side's, and told its client so before OnPlayerLogin could mend it. Here it is still before anyone
+    // is in sight.
+    void OnPlayerSendInitialPacketsBeforeAddToMap(Player* p, WorldPacket& /*data*/) override
+    {
+        if (g_cfg.enable && p->GetSession()->PlayerLoading() &&
+            (p->IsFreeborn() || p->GetTeamId(true) != Player::TeamIdForRace(p->getRace(true))))
+            ShowPeoples(p);
+    }
+
     void OnPlayerLogin(Player* p) override
     {
         if (g_cfg.enable && (p->IsFreeborn() || p->GetTeamId(true) != Player::TeamIdForRace(p->getRace(true))))
